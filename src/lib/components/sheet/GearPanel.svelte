@@ -157,6 +157,7 @@
 								</div>
 							{/if}
 
+							<!-- Editing and removing sit on their own quiet line, apart from play (#101). -->
 							<div class="manage">
 								{#if confirmingRemove === item.id}
 									<span class="warn">REMOVE?</span>
@@ -245,6 +246,30 @@
 		color: var(--value);
 	}
 
+	/* Play actions get the room; ATTACK and DMG share the width on a phone. */
+	.weapon-actions {
+		flex: 1 1 100%;
+	}
+
+	.weapon-actions .attack,
+	.weapon-actions .damage {
+		flex: 1 1 8rem;
+	}
+
+	/* EDIT and REMOVE: their own line, right-aligned, smaller and quieter. */
+	.manage {
+		flex: 1 1 100%;
+		justify-content: flex-end;
+		padding-top: 0.35rem;
+		border-top: 1px dashed var(--bg-3);
+	}
+
+	.manage button {
+		font-size: 0.7rem;
+		color: var(--label);
+		background: transparent;
+	}
+
 	.weapon-actions,
 	.qty,
 	.manage,
@@ -265,13 +290,20 @@
 	}
 
 	.attack {
-		color: var(--bright);
-		border-color: var(--bright-dim);
+		color: var(--ink-on-red);
+		background: var(--red);
+		border-color: var(--red);
 	}
 
 	.base {
 		margin-left: 0.3rem;
 		font-size: 1.05rem;
+	}
+
+	.attack:disabled {
+		background: var(--bg-2);
+		color: var(--muted);
+		border-color: var(--frame-dim);
 	}
 
 	.damage {
