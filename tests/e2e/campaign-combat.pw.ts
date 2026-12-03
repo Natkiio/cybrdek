@@ -137,6 +137,10 @@ test('GM runs a campaign fight; a second session sees only server-redacted updat
 		await expect(fightPanel(player.page)).toContainText('ROUND 1');
 		await gm.page.getByRole('button', { name: 'NEXT TURN →' }).click();
 		await expect(fightPanel(player.page).locator('li.current')).toContainText('Vex');
+		// Whose Turn it is reads in words, and the player is told when it's theirs.
+		await expect(fightPanel(player.page)).toContainText('Up now: Vex · YOUR TURN');
+		await expect(fightPanel(player.page).locator('li.current')).toContainText('▶ TURN');
+		await expect(player.page.getByText('you run it as the GM')).toHaveCount(0);
 		// Vex is up, so the console's panel is already Vex's.
 		await expect(gm.page.getByText('Up now:')).toContainText('Vex');
 		await gm.page.getByLabel('Amount for Vex').fill('5');
