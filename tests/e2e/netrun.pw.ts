@@ -64,6 +64,9 @@ test('offline: jack in, go deeper, the run and running Boosters survive a reload
 	// No Virtuality Goggles: the runner is out cold in Meatspace.
 	const risks = page.getByRole('list', { name: 'Meatspace risks' });
 	await expect(risks).toContainText('Unconscious');
+	// The real danger is the red alert; the standing reminders are quiet.
+	await expect(risks.locator('li.danger')).toContainText('Unconscious');
+	await expect(risks.locator('li.danger')).toHaveCount(1);
 	await page.getByRole('button', { name: '▼ DOWN' }).click();
 	await page.getByRole('button', { name: '▼ DOWN' }).click();
 	await expect(page.locator('.status')).toHaveText(/Floor 3/);
