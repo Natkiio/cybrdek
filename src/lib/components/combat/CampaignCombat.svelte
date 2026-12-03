@@ -136,7 +136,8 @@
 </script>
 
 <h1>COMBAT</h1>
-<p class="dim">Campaign fight · the GM runs combat.</p>
+<!-- Players get one read-only status in their fight panel; this line is for the GM. -->
+{#if combat.view?.canManage}<p class="dim">Campaign fight · you run it as the GM.</p>{/if}
 {#if combat.error}<p class="error" role="alert">{combat.error}</p>{/if}
 <button
 	type="button"
