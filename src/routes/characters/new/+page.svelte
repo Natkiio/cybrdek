@@ -8,6 +8,7 @@
 		buildCharacter,
 		defaultSkills,
 		defaultStats,
+		randomStats,
 		SKILL_MAX,
 		SKILL_POINTS,
 		skillPointsSpent,
@@ -172,6 +173,9 @@
 			<span>POINTS LEFT</span><strong>{statsLeft}</strong><span class="dim">/ {STAT_POINTS}</span>
 		</div>
 		<p class="dim">Each STAT is 2–8. Spend all {STAT_POINTS} points.</p>
+		<button type="button" class="random" onclick={() => (stats = randomStats())}>
+			ALLOCATE RANDOMLY
+		</button>
 		<ul class="rows">
 			{#each ruleset.stats as s (s.id)}
 				<li>
@@ -442,6 +446,25 @@
 		padding: 0.6rem 0;
 		background: var(--bg-0);
 		border-bottom: 1px solid var(--frame-dim);
+	}
+
+	.random {
+		min-height: 44px;
+		margin-bottom: 0.75rem;
+		padding: 0 1rem;
+		background: var(--bg-2);
+		color: var(--label);
+		border: 1px solid var(--frame-dim);
+		font-family: var(--f-label);
+		font-size: 0.65rem;
+		letter-spacing: 0.12em;
+		cursor: pointer;
+	}
+
+	.random:hover,
+	.random:focus-visible {
+		color: var(--value);
+		border-color: var(--red);
 	}
 
 	.rows {
