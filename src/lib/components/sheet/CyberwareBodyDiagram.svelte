@@ -3,24 +3,61 @@
 
 	let { regions }: { regions: readonly BodyRegion[] } = $props();
 	const active = (region: BodyRegion) => regions.includes(region);
+
+	// Highlight shapes traced over /images/cyberware-body.webp, in its own pixels
+	// (480 × 720). They stay invisible until their region is selected.
+	type Shape = { ellipse: [cx: number, cy: number, rx: number, ry: number] } | { points: string };
+	const SHAPES: Record<BodyRegion, Shape[]> = {
+		head: [{ ellipse: [240, 49, 30, 40] }],
+		eyes: [{ ellipse: [226, 58, 10, 6] }, { ellipse: [254, 58, 10, 6] }],
+		ears: [{ ellipse: [207, 63, 8, 14] }, { ellipse: [273, 63, 8, 14] }],
+		face: [{ points: '220,52 260,52 262,72 252,86 240,90 228,86 218,72' }],
+		neck: [{ points: '222,92 258,92 262,120 218,120' }],
+		torso: [{ points: '218,113 262,113 326,131 305,197 295,262 309,323 240,345 171,323 185,262 176,197 155,131' }],
+		arms: [
+			{ points: '150,132 175,198 150,240 132,280 104,330 85,320 102,265 117,225 139,180' },
+			{ points: '330,132 305,198 330,240 348,280 376,330 395,320 378,265 363,225 341,180' }
+		],
+		hands: [
+			{ points: '85,318 104,330 102,365 88,398 70,396 55,360 68,342' },
+			{ points: '395,318 376,330 378,365 392,398 410,396 425,360 412,342' }
+		],
+		legs: [
+			{ points: '171,323 240,345 220,400 215,480 206,540 197,600 190,650 162,650 162,600 156,540 170,480 164,400' },
+			{ points: '309,323 240,345 260,400 265,480 274,540 283,600 290,650 318,650 318,600 324,540 310,480 316,400' }
+		],
+		feet: [
+			{ points: '162,650 190,650 192,690 190,708 142,708 145,692 160,672' },
+			{ points: '318,650 290,650 288,690 290,708 338,708 335,692 320,672' }
+		]
+	};
+	const ORDER: BodyRegion[] = ['torso', 'arms', 'legs', 'hands', 'feet', 'neck', 'head', 'face', 'ears', 'eyes'];
 </script>
 
-<svg viewBox="0 0 180 300" role="img" aria-label="Front view body diagram showing selected cyberware regions">
-	<g class="part" class:active={active('head')}><ellipse cx="90" cy="30" rx="20" ry="25" /></g>
-	<g class="part detail" class:active={active('ears')}><ellipse cx="67" cy="31" rx="4" ry="8" /><ellipse cx="113" cy="31" rx="4" ry="8" /></g>
-	<g class="part detail" class:active={active('eyes')}><ellipse cx="82" cy="26" rx="4" ry="2" /><ellipse cx="98" cy="26" rx="4" ry="2" /></g>
-	<g class="part detail" class:active={active('face')}><path d="M80 39 Q90 47 100 39 L99 49 Q90 57 81 49 Z" /></g>
-	<g class="part" class:active={active('neck')}><path d="M82 54 L82 64 L98 64 L98 54" /></g>
-	<g class="part" class:active={active('torso')}><path d="M82 62 L67 69 L71 140 L65 166 L115 166 L109 140 L113 69 L98 62 Z" /></g>
-	<g class="part" class:active={active('arms')}><path d="M66 70 L55 74 L40 123 L34 164 L48 168 L55 132 L72 91 Z" /><path d="M114 70 L125 74 L140 123 L146 164 L132 168 L125 132 L108 91 Z" /></g>
-	<g class="part" class:active={active('hands')}><path d="M34 166 L47 169 L45 193 L38 204 L31 189 Z" /><path d="M146 166 L133 169 L135 193 L142 204 L149 189 Z" /></g>
-	<g class="part" class:active={active('legs')}><path d="M65 168 L89 168 L86 227 L78 274 L62 273 L65 224 Z" /><path d="M91 168 L115 168 L115 224 L118 273 L102 274 L94 227 Z" /></g>
-	<g class="part" class:active={active('feet')}><path d="M62 275 L78 276 L79 289 L57 290 Z" /><path d="M102 276 L118 275 L123 290 L101 289 Z" /></g>
+<svg viewBox="0 0 480 720" role="img" aria-label="Front view body diagram showing selected cyberware regions">
+	<image href="/images/cyberware-body.webp" width="480" height="720" />
+	{#each ORDER as region (region)}
+		<g class="part" class:active={active(region)} data-region={region}>
+			{#each SHAPES[region] as shape, i (i)}
+				{#if 'ellipse' in shape}
+					<ellipse cx={shape.ellipse[0]} cy={shape.ellipse[1]} rx={shape.ellipse[2]} ry={shape.ellipse[3]} />
+				{:else}
+					<polygon points={shape.points} />
+				{/if}
+			{/each}
+		</g>
+	{/each}
 </svg>
 
 <style>
 	svg { display: block; width: min(100%, 180px); height: auto; margin: 0 auto; }
-	.part { fill: var(--bg-3); stroke: var(--frame); stroke-width: 1.5; stroke-linejoin: round; }
-	.part.detail { fill: var(--bg-2); }
-	.part.active { fill: var(--red); stroke: var(--bright); filter: drop-shadow(0 0 5px var(--red-glow)); }
+	.part { fill: transparent; stroke: none; }
+	.part.active {
+		fill: var(--red);
+		fill-opacity: 0.55;
+		stroke: var(--bright);
+		stroke-width: 2;
+		stroke-linejoin: round;
+		filter: drop-shadow(0 0 8px var(--red-glow));
+	}
 </style>
