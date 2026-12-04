@@ -46,6 +46,8 @@
 	let character = $state<Character | undefined>(undefined);
 	let loaded = $state(false);
 	let showAllSkills = $state(false);
+	// Find one skill fast: a search looks through every skill, trained or not.
+	let skillQuery = $state('');
 	let lastRoll = $state<{
 		label: string;
 		result: RollResult;
@@ -200,7 +202,12 @@
 			.map((category) => ({
 				category,
 				skills: ruleset.skills
-					.filter((s) => s.category === category && (showAllSkills || (levels[s.id] ?? 0) > 0))
+					.filter((s) => {
+						if (s.category !== category) return false;
+						const q = skillQuery.trim().toLowerCase();
+						if (q) return s.name.toLowerCase().includes(q) || s.stat.toLowerCase() === q;
+						return showAllSkills || (levels[s.id] ?? 0) > 0;
+					})
 					.map((s) => {
 						const level = levels[s.id] ?? 0;
 						const statValue = effectiveStats[s.stat] ?? 0;
@@ -427,6 +434,8 @@
 						<p class="hint dim">Tap a skill to roll. Base = STAT + level.</p>
 						<label class="toggle"><input type="checkbox" bind:checked={showAllSkills} /> all skills</label>
 					</div>
+					<input class="skill-search" type="search" placeholder="Find a skill (name or STAT)…" aria-label="Find a skill" bind:value={skillQuery} />
+					{#if skillQuery.trim() && skillGroups.length === 0}<p class="dim">No skill matches “{skillQuery.trim()}”.</p>{/if}
 					{#each skillGroups as group (group.category)}
 						<h3>{group.category}</h3>
 						<ul class="skills">
@@ -837,6 +846,12 @@
 
 	.death-result.fail {
 		color: var(--red);
+	}
+
+	.skill-search {
+		width: 100%;
+		min-height: 44px;
+		margin: 0 0 0.6rem;
 	}
 
 	.skills-head {

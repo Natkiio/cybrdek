@@ -190,7 +190,8 @@
 	<p class="dim small">Moving between floors is free, unless something like a Password blocks the way (Core p. 198).</p>
 
 	<ul class="risks" aria-label="Meatspace risks">
-		{#each meatspaceRisks(seesMeat, range) as risk (risk)}<li>{risk}</li>{/each}
+		<!-- Without Virtuality the first line is a real danger right now; the rest are standing reminders. -->
+		{#each meatspaceRisks(seesMeat, range) as risk, i (risk)}<li class:danger={!seesMeat && i === 0}>{risk}</li>{/each}
 	</ul>
 {/if}
 
@@ -280,12 +281,33 @@
 		overflow-wrap: anywhere;
 	}
 
+	/* Standing reminders are quiet; a real danger (no Virtuality) is a red alert. */
 	.risks li {
-		color: var(--red);
+		color: var(--muted);
+		font-size: 0.85rem;
+		padding-left: 0.9rem;
+		position: relative;
 	}
 
 	.risks li::before {
-		content: '! ';
+		content: '·';
+		position: absolute;
+		left: 0.2rem;
+		color: var(--red-dim);
+	}
+
+	.risks li.danger {
+		color: var(--red);
+		font-size: 0.95rem;
+		border: 1px solid var(--red);
+		padding: 0.5rem 0.6rem 0.5rem 1.6rem;
+	}
+
+	.risks li.danger::before {
+		content: '!';
+		left: 0.6rem;
+		top: 0.5rem;
+		color: var(--red);
 	}
 
 	.notice {

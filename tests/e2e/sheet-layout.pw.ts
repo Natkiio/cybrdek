@@ -169,3 +169,20 @@ test('a critical damage roll offers the injury roll in COMBAT, every time', asyn
 	await expect(page.getByRole('button', { name: 'ROLL INJURY FOR TARGET' })).toBeVisible();
 	await expect(bar(page).getByRole('button', { name: /COMBAT$/ })).toHaveAttribute('aria-current', 'page');
 });
+
+test('SKILLS: a search finds any skill, trained or not', async ({ page }) => {
+	await open(page);
+	await openFold(page, 'SKILLS');
+	const skills = section(page, 'SKILLS');
+	await expect(skills.getByRole('button', { name: /Stealth/ })).toHaveCount(0); // untrained, all skills off
+	await skills.getByLabel('Find a skill').fill('stea');
+	await expect(skills.getByRole('button', { name: /Stealth/ })).toBeVisible();
+	await expect(skills.getByRole('button', { name: /Handgun/ })).toHaveCount(0);
+	await skills.getByLabel('Find a skill').fill('REF');
+	await expect(skills.getByRole('button', { name: /Handgun/ })).toBeVisible();
+	await skills.getByLabel('Find a skill').fill('zzz');
+	await expect(skills).toContainText('No skill matches');
+	await skills.getByLabel('Find a skill').fill('');
+	await expect(skills.getByRole('button', { name: /Handgun/ })).toBeVisible();
+	await expect(skills.getByRole('button', { name: /Stealth/ })).toHaveCount(0);
+});
