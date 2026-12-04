@@ -5,10 +5,18 @@
 	import type { RollEntry } from '#lib/rolls/log.svelte.ts';
 	import Panel from '#lib/components/Panel.svelte';
 	import { clearRolls, getRolls, isCrit, isFumble } from '#lib/rolls/log.svelte.ts';
+	import { readSoundEnabled, writeSoundEnabled } from '#lib/sound/beep.ts';
 
 	// Only the last 5 rolls, everywhere: more gets cluttered (owner, #101).
 	let { characterId, limit = 5, secondaryControls = false }: { characterId?: string; limit?: number; secondaryControls?: boolean } = $props();
 	let confirmingClear = $state(false);
+	let soundEnabled = $state(false);
+	$effect(() => { soundEnabled = readSoundEnabled(); });
+
+	function toggleSound(event: Event): void {
+		const requested = (event.currentTarget as HTMLInputElement).checked;
+		soundEnabled = writeSoundEnabled(requested) ? requested : readSoundEnabled();
+	}
 	let campaignView = $state(true);
 	let showingCampaign = $derived(campaignView && sharedRolls.member && CAMPAIGN_ROLLS_ALWAYS_VISIBLE);
 	let campaignEntries = $derived([
@@ -94,9 +102,10 @@
 			{/each}
 		</ol>
 	{/if}
-	{#if secondaryControls && ((sharedRolls.member && CAMPAIGN_ROLLS_ALWAYS_VISIBLE) || (entries.length && !showingCampaign))}
-		<details class="settings"><summary>ROLL LOG SETTINGS</summary><div class="settings-body">{@render viewControls()}{#if entries.length}{@render clearControls()}{/if}</div></details>
-	{/if}
+	<details class="settings"><summary>ROLL LOG SETTINGS</summary><div class="settings-body">
+		{#if secondaryControls}{@render viewControls()}{#if entries.length}{@render clearControls()}{/if}{/if}
+		<label class="visibility"><input type="checkbox" checked={soundEnabled} onchange={toggleSound} /> SOUND EFFECTS</label>
+	</div></details>
 </Panel>
 
 <style>
@@ -108,7 +117,7 @@
 	.settings-body { padding: 0.5rem 0; }
 	.settings .actions { flex-wrap: wrap; justify-content: flex-start; margin: 0.4rem 0; }
 
-	.visibility { display: flex; align-items: center; gap: 0.5rem; min-height: 44px; color: var(--muted); font-size: 0.75rem; }
+	.visibility { display: flex; align-items: center; gap: 0.5rem; min-height: 44px; color: var(--muted); font-size: 0.75rem; cursor: pointer; }
 	.actions { display: flex; justify-content: flex-end; align-items: center; gap: 0.4rem; margin: -0.15rem 0 0.7rem; }
 	button { min-height: 44px; padding: 0.35rem 0.7rem; font-size: 0.8rem; }
 	.confirm { color: var(--red-soft); font-size: 0.8rem; }
