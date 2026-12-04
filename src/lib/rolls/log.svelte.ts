@@ -1,4 +1,5 @@
 import { shareRoll } from './campaign.svelte.ts';
+import { playRollSound } from '#lib/sound/beep.ts';
 import type { RollResult } from '#lib/engine/dice.ts';
 import {
 	capRolls,
@@ -54,6 +55,7 @@ export function logRoll(entry: Omit<RollEntry, 'id' | 'at'>): RollEntry {
 	const newEntry: RollEntry = { ...entry, id: crypto.randomUUID(), at: Date.now() };
 	rolls = capRolls([newEntry, ...rolls]);
 	saveRolls();
+	playRollSound(newEntry);
 	shareRoll(newEntry);
 	return newEntry;
 }
