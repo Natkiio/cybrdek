@@ -73,6 +73,45 @@ test('up front: HP, stats, weapons and skills; the damage form waits behind a bu
 	await expect(weapons.getByRole('button', { name: '+ ARMOR' })).toHaveCount(0);
 });
 
+test('phone command line rolls, applies armored hits, changes IP, and recalls history', async ({ page }) => {
+	await page.setViewportSize({ width: 360, height: 780 });
+	await open(page);
+	const toggle = page.getByRole('button', { name: 'CMD +' });
+	await expect(toggle).toBeVisible();
+	await expect(page.locator('#sheet-command')).toHaveCount(0);
+	await toggle.click();
+	const input = page.locator('#sheet-command');
+	const log = page.locator('.command-line [role="status"]');
+	const run = async (command: string) => { await input.fill(command); await input.press('Enter'); };
+	await run('help');
+	await expect(log).toContainText('roll <dice>');
+	await run('roll 1d10+7');
+	await expect(log).toContainText('1d10+7:');
+	await run('hit head 12');
+	await expect(log).toContainText('head hit: 2 HP lost, 26 HP left, SP 10');
+	await run('hit body 12');
+	await expect(log).toContainText('body hit: 1 HP lost, 25 HP left, SP 10');
+	await run('ip +20');
+	await expect(log).toContainText('Balance: 20 IP');
+	await run('ip -5');
+	await expect(log).toContainText('Balance: 15 IP');
+	await input.press('ArrowUp');
+	await expect(input).toHaveValue('ip -5');
+	await input.press('ArrowUp');
+	await expect(input).toHaveValue('ip +20');
+	await input.press('ArrowDown');
+	await expect(input).toHaveValue('ip -5');
+	await run('ip -999');
+	await expect(log).toContainText('Only 15 IP available.');
+	for (const button of await page.locator('.command-line button').all())
+		expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+	await expect(page.getByRole('button', { name: 'CMD −' })).toBeVisible();
+	expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+	await page.getByRole('button', { name: /FILE$/ }).click();
+	await expect(section(page, 'IMPROVEMENT POINTS')).toContainText('15');
+	await expect(section(page, 'ROLL LOG')).toContainText('Roll 1d10+7');
+});
+
 const bar = (page: Page) => page.getByRole('navigation', { name: 'Sheet sections' });
 const status = (page: Page) => page.getByRole('group', { name: 'Status' });
 
