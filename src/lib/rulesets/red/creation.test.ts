@@ -3,12 +3,14 @@ import {
 	buildCharacter,
 	defaultSkills,
 	defaultStats,
+	randomStats,
 	skillPointsSpent,
 	statPointsSpent,
 	validateCreation,
 	validateSkills,
 	validateStats
 } from './creation.ts';
+import { seededRng } from '#lib/engine/seeded.ts';
 import { red } from './index.ts';
 import type { GearItem } from './gear.ts';
 import { slotsOf } from './cyberdeck.ts';
@@ -39,6 +41,28 @@ describe('STATs', () => {
 	it('rejects a STAT above 8 or below 2', () => {
 		expect(validateStats({ ...validStats(), BODY: 9, EMP: 5 })).toContain('BODY must be 2–8.');
 		expect(validateStats({ ...validStats(), BODY: 1, EMP: 11 })).toContain('BODY must be 2–8.');
+	});
+});
+
+describe('randomStats', () => {
+	it('always spends exactly 62 points with every STAT in 2–8 (1,000 rolls)', () => {
+		const rng = seededRng(139);
+		for (let i = 0; i < 1000; i++) {
+			const values = randomStats(rng);
+			expect(validateStats(values)).toEqual([]);
+			expect(statPointsSpent(values)).toBe(62);
+		}
+	});
+
+	it('copes with the extremes of the random source', () => {
+		expect(validateStats(randomStats(() => 0))).toEqual([]);
+		expect(validateStats(randomStats(() => 0.999999))).toEqual([]);
+	});
+
+	it('gives different spreads for different rolls', () => {
+		const rng = seededRng(1);
+		const spreads = new Set(Array.from({ length: 20 }, () => JSON.stringify(randomStats(rng))));
+		expect(spreads.size).toBeGreaterThan(1);
 	});
 });
 
