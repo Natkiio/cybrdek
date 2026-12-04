@@ -10,6 +10,7 @@
 import { campaign, VOYAGE_CITY_ID } from '#lib/campaigns/current.svelte.ts';
 import { clearPrivateCaches } from '#lib/lore/api.ts';
 import { clearMapCaches, setMapViewer } from '#lib/map/campaign-maps.ts';
+import { clearPortraitCaches } from '#lib/portraits.ts';
 import { setSyncUser, syncCharacters } from '#lib/sync/characters.svelte.ts';
 import { supabase } from './client.ts';
 
@@ -113,5 +114,6 @@ export async function signOut() {
 	await syncCharacters(); // last chance to save edits to the cloud
 	clearPrivateCaches(); // first: signing out reloads private campaign pages
 	await clearMapCaches();
+	await clearPortraitCaches();
 	await supabase().auth.signOut();
 }
