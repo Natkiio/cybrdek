@@ -321,7 +321,9 @@
 	.errors { margin: 0; padding-left: 1.25rem; color: var(--label); }
 	.import-success { color: var(--bright); margin: 0 0 1rem; }
 	.roster { display: grid; gap: 0.75rem; }
-	.character-row { border: 1px solid var(--frame-dim); padding: 0.75rem; }
+	/* Portrait | identity on top; the actions take a full-width row below (phones). */
+	.character-row { border: 1px solid var(--frame-dim); padding: 0.75rem; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 0.75rem; }
+	.character-row > .actions { grid-column: 1 / -1; }
 	.identity h2, .identity p { margin: 0; }
 	.identity input { width: 100%; min-height: 44px; margin-top: 0.25rem; }
 	.actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.75rem; }
@@ -336,7 +338,9 @@
 	.choice-actions { margin-top: 0.5rem; }
 
 	@media (min-width: 1000px) {
-		.character-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 27rem); align-items: center; gap: 1.5rem; }
+		/* Portrait | identity | actions on one line. */
+		.character-row { grid-template-columns: auto minmax(0, 1fr) minmax(0, 27rem); column-gap: 1.5rem; }
+		.character-row > .actions { grid-column: auto; }
 		.actions { justify-content: flex-end; flex-wrap: nowrap; margin-top: 0; }
 		.open { flex: none; min-width: 5rem; }
 		.manage { max-width: 21rem; }
