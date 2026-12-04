@@ -306,8 +306,13 @@
 	.body-info p { margin: 0.35rem 0; }
 	.body-title { color: var(--bright); }
 
-	@media (max-width: 360px) {
-		.body-view { grid-template-columns: 1fr; }
+	@media (max-width: 480px) {
+		.body-view {
+			grid-template-columns: 100px minmax(0, 1fr);
+			gap: 0.5rem;
+			padding: 0.5rem;
+		}
+		.body-info { min-width: 0; overflow-wrap: anywhere; }
 	}
 
 	.installed button {
