@@ -1,6 +1,8 @@
 <script lang="ts">
 	import Panel from '#lib/components/Panel.svelte';
+	import CyberwareBodyDiagram from '#lib/components/sheet/CyberwareBodyDiagram.svelte';
 	import { rollDie } from '#lib/engine/dice.ts';
+	import { cyberwareLocation } from '#lib/rulesets/red/cyberware-location.ts';
 	import {
 		CYBERWARE,
 		CYBERWARE_CATEGORY_LABELS,
@@ -43,6 +45,7 @@
 	let losses = $state<(number | null)[]>([null, null]);
 	let message = $state('');
 	let confirmingRemove = $state<string | null>(null);
+	let selectedId = $state<string | null>(null);
 
 	const def = $derived(cyberwareDef(defId));
 	const items = $derived(CYBERWARE.filter((d) => d.category === category));
@@ -56,6 +59,8 @@
 	const maximum = $derived(maxHumanity(baseEmp, installed));
 	const emp = $derived(effectiveEmp(baseEmp, humanity));
 	const level = $derived(psychosisLevel(emp, humanity));
+	const selected = $derived(installed.find((piece) => piece.id === selectedId));
+	const location = $derived(selected ? cyberwareLocation(selected, installed) : null);
 
 	const nameOf = (piece: InstalledCyberware) => {
 		const same = installed.filter((i) => i.defId === piece.defId);
@@ -87,6 +92,7 @@
 		}));
 		const lost = fitted.reduce((n, p) => n + p.hl, 0);
 		onchange({ cyberware: [...installed, ...fitted], humanity: humanity - lost });
+		selectedId = fitted[0]?.id ?? null;
 		message = `${def.name} installed. −${lost} Humanity.`;
 		defId = '';
 		pick();
@@ -100,6 +106,7 @@
 			return;
 		}
 		onchange({ cyberware: installed.filter((i) => i.id !== piece.id), humanity });
+		if (selectedId === piece.id) selectedId = null;
 		message = `${nameOf(piece)} removed. Humanity comes back through therapy, up to the new maximum.`;
 		confirmingRemove = null;
 	}
@@ -114,7 +121,7 @@
 
 {#snippet row(piece: InstalledCyberware, nested: boolean)}
 	<li class:nested>
-		<span class="name">{nameOf(piece)}</span>
+		<button type="button" class="name" class:selected={selectedId === piece.id} aria-pressed={selectedId === piece.id} onclick={() => (selectedId = piece.id)}>{nameOf(piece)}</button>
 		{#if cyberwareDef(piece.defId)?.holds}<span class="dim small">{freeSlots(installed, piece)} free</span>{/if}
 		<span class="dim small">−{piece.hl}</span>
 		{#if confirmingRemove === piece.id}
@@ -131,6 +138,17 @@
 		<span class="dim">/ {maximum} Humanity · EMP {emp}{emp !== baseEmp ? ` (from ${baseEmp})` : ''}</span>
 	</div>
 	{#if level !== 'stable'}<p class="warn" role="status">{PSYCHOSIS_LABELS[level]}</p>{/if}
+	<div class="body-view">
+		<CyberwareBodyDiagram regions={location?.regions ?? []} />
+		<div class="body-info" aria-live="polite">
+			{#if selected}
+				<p class="body-title">{nameOf(selected)}</p>
+				<p>Affected region: {location?.label}</p>
+			{:else}
+				<p class="dim">Select installed cyberware to see its affected region.</p>
+			{/if}
+		</div>
+	</div>
 
 	{#if top.length}
 		<ul class="installed" aria-label="Installed cyberware">
@@ -262,6 +280,34 @@
 	.installed .name {
 		color: var(--value);
 		overflow-wrap: anywhere;
+		text-align: left;
+		border: 0;
+		background: transparent;
+		padding: 0.4rem 0;
+	}
+
+	.installed .name.selected {
+		color: var(--bright);
+		text-decoration: underline;
+		text-decoration-color: var(--red);
+	}
+
+	.body-view {
+		display: grid;
+		grid-template-columns: minmax(100px, 180px) minmax(0, 1fr);
+		align-items: center;
+		gap: 1rem;
+		margin: 0.75rem 0;
+		padding: 0.75rem;
+		border: 1px solid var(--frame-dim);
+		background: var(--bg-1);
+	}
+
+	.body-info p { margin: 0.35rem 0; }
+	.body-title { color: var(--bright); }
+
+	@media (max-width: 360px) {
+		.body-view { grid-template-columns: 1fr; }
 	}
 
 	.installed button {
