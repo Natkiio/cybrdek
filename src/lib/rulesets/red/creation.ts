@@ -24,6 +24,23 @@ export function defaultStats(): Record<string, number> {
 	return Object.fromEntries(stats.map((s) => [s.id, 6]));
 }
 
+/**
+ * A random, valid STAT spread: every STAT starts at its minimum, then the remaining points go
+ * one at a time to a random STAT that still has room. Always spends exactly STAT_POINTS.
+ * `rng` returns a number in [0, 1), like Math.random; tests pass a seeded one.
+ */
+export function randomStats(rng: () => number = Math.random): Record<string, number> {
+	const values: Record<string, number> = Object.fromEntries(stats.map((s) => [s.id, s.min]));
+	let left = STAT_POINTS - statPointsSpent(values);
+	while (left > 0) {
+		const open = stats.filter((s) => values[s.id] < s.max);
+		if (!open.length) throw new Error(`Can't spend ${STAT_POINTS} STAT points within the STAT limits.`);
+		values[open[Math.floor(rng() * open.length)].id] += 1;
+		left -= 1;
+	}
+	return values;
+}
+
 /** Every skill at 0, except Basic skills which start at the required 2. */
 export function defaultSkills(): Record<string, number> {
 	return Object.fromEntries(skills.map((s) => [s.id, s.basic ? BASIC_SKILL_MIN : 0]));

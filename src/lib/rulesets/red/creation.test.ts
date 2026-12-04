@@ -3,6 +3,7 @@ import {
 	buildCharacter,
 	defaultSkills,
 	defaultStats,
+	randomStats,
 	skillPointsSpent,
 	statPointsSpent,
 	validateCreation,
@@ -39,6 +40,38 @@ describe('STATs', () => {
 	it('rejects a STAT above 8 or below 2', () => {
 		expect(validateStats({ ...validStats(), BODY: 9, EMP: 5 })).toContain('BODY must be 2–8.');
 		expect(validateStats({ ...validStats(), BODY: 1, EMP: 11 })).toContain('BODY must be 2–8.');
+	});
+});
+
+/** A small seeded random source (mulberry32), so failures can be reproduced. */
+function seeded(seed: number) {
+	return () => {
+		seed = (seed + 0x6d2b79f5) | 0;
+		let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+		t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+	};
+}
+
+describe('randomStats', () => {
+	it('always spends exactly 62 points with every STAT in 2–8 (1,000 rolls)', () => {
+		const rng = seeded(139);
+		for (let i = 0; i < 1000; i++) {
+			const values = randomStats(rng);
+			expect(validateStats(values)).toEqual([]);
+			expect(statPointsSpent(values)).toBe(62);
+		}
+	});
+
+	it('copes with the extremes of the random source', () => {
+		expect(validateStats(randomStats(() => 0))).toEqual([]);
+		expect(validateStats(randomStats(() => 0.999999))).toEqual([]);
+	});
+
+	it('gives different spreads for different rolls', () => {
+		const rng = seeded(1);
+		const spreads = new Set(Array.from({ length: 20 }, () => JSON.stringify(randomStats(rng))));
+		expect(spreads.size).toBeGreaterThan(1);
 	});
 });
 
