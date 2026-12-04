@@ -91,6 +91,14 @@ export function awardIp(ip: number, amount: number): number {
 	return ip + amount;
 }
 
+/** Adjust the balance without buying a level. Negative changes cannot overspend. */
+export function adjustIp(ip: number, amount: number): { ok: true; ip: number } | { ok: false; reason: string } {
+	if (!isIp(ip) || !Number.isSafeInteger(amount) || amount === 0) return { ok: false, reason: 'Invalid IP change.' };
+	if (amount < 0 && -amount > ip) return { ok: false, reason: `Only ${ip} IP available.` };
+	const next = amount > 0 ? awardIp(ip, amount) : ip + amount;
+	return isIp(next) ? { ok: true, ip: next } : { ok: false, reason: 'IP balance would be too large.' };
+}
+
 /** Read the IP balance safely from a character's free-form `extra`. */
 export function ipOf(extra: Record<string, unknown>): number {
 	return isIp(extra.ip) ? extra.ip : 0;
