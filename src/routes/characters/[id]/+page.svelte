@@ -17,12 +17,16 @@
 	import HpTracker from '#lib/components/sheet/HpTracker.svelte';
 	import ImprovementPanel from '#lib/components/sheet/ImprovementPanel.svelte';
 	import { roll, rollDie, skillCheck, type RollResult } from '#lib/engine/dice.ts';
+	import { rollExpression } from '#lib/engine/notation.ts';
 	import type { Character } from '#lib/engine/types.ts';
 	import { logRoll, type RollKind } from '#lib/rolls/log.svelte.ts';
 	import { rulesets } from '#lib/rulesets/index.ts';
 	import { cyberwareOf, effectiveEmp, humanityOf, maxHumanity } from '#lib/rulesets/red/cyberware.ts';
 	import { derivedStats } from '#lib/rulesets/red/derived.ts';
 	import { ipLogOf, ipOf, type ImprovementChange } from '#lib/rulesets/red/improvement.ts';
+	import { adjustIp } from '#lib/rulesets/red/improvement.ts';
+	import type { SheetCommand } from '#lib/rulesets/red/commands.ts';
+	import CommandLine from '#lib/components/sheet/CommandLine.svelte';
 	import { gearOf, isDamageCrit, parseDamage, type ArmorLocation, type GearItem } from '#lib/rulesets/red/gear.ts';
 	import {
 		actionPenalty,
@@ -185,10 +189,11 @@
 		EMP: effectiveEmp(character?.stats.EMP ?? 0, humanity)
 	});
 
-	function takeDamage(amount: number, location: ArmorLocation, options: DamageOptions = {}) {
+	async function takeDamage(amount: number, location: ArmorLocation, options: DamageOptions = {}) {
 		const result = takeArmoredDamage(hp, maxHp, gear, amount, location, { ...options, headMultiplier: headMultiplierOf(character?.extra ?? {}) });
 		damageNotice = result.unconscious ? 'Target is unconscious (Core pp. 177, 349). Record this condition at the table.' : '';
-		void update({ currentHp: result.hp, gear: result.gear });
+		await update({ currentHp: result.hp, gear: result.gear });
+		return result;
 	}
 
 	const skillGroups = $derived.by(() => {
@@ -305,6 +310,32 @@
 	function signed(n: number) {
 		return n >= 0 ? `+${n}` : `${n}`;
 	}
+
+	async function runCommand(action: SheetCommand): Promise<string> {
+		if (!character) throw new Error('Open a character first.');
+		switch (action.kind) {
+			case 'help': return 'roll <dice> · hit <head|body> <damage> · ip +N / ip -N · help';
+			case 'roll': {
+				const rolled = rollExpression(action.notation);
+				if (!rolled.ok) throw new Error(rolled.error);
+				logRoll({ characterId: character.id, label: `Roll ${rolled.expression}`, kind: 'free', result: rolled.result });
+				lastRoll = { label: `Roll ${rolled.expression}`, result: rolled.result, crit: false, fumble: false };
+				return `${rolled.expression}: ${rolled.result.total}`;
+			}
+			case 'hit': {
+				const result = await takeDamage(action.damage, action.location, { attackType: 'ranged' });
+				if (saveError) throw new Error(saveError);
+				return `${action.location} hit: ${result.hpDamage} HP lost, ${result.hp} HP left, SP ${result.gear ? wornSp(result.gear)[action.location] : 0}.`;
+			}
+			case 'ip': {
+				const result = adjustIp(ipOf(character.extra), action.amount);
+				if (!result.ok) throw new Error(result.reason);
+				await improve({ ip: result.ip, ipLog: ipLogOf(character.extra) });
+				if (saveError) throw new Error(saveError);
+				return `${signed(action.amount)} IP. Balance: ${result.ip} IP.`;
+			}
+		}
+	}
 </script>
 
 <svelte:head>
@@ -328,6 +359,7 @@
 			</p>
 		</div>
 	</header>
+	<CommandLine onaction={runCommand} />
 
 	{#if saveError}<p class="error">SAVE FAILED: {saveError}</p>{/if}
 

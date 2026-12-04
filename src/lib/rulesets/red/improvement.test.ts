@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	awardIp,
+	adjustIp,
 	isIpSpend,
 	ipLogOf,
 	ipOf,
@@ -17,6 +18,15 @@ import { skills } from './skills.ts';
 
 const handgun = skills.find((s) => s.id === 'handgun')!;
 const autofire = skills.find((s) => s.id === 'autofire')!;
+
+describe('manual IP balance change', () => {
+	it('adds awards and subtracts only an available amount', () => {
+		expect(adjustIp(5, 20)).toEqual({ ok: true, ip: 25 });
+		expect(adjustIp(25, -5)).toEqual({ ok: true, ip: 20 });
+		expect(adjustIp(5, -6)).toEqual({ ok: false, reason: 'Only 5 IP available.' });
+		expect(adjustIp(Number.MAX_SAFE_INTEGER, 1).ok).toBe(false);
+	});
+});
 
 describe('costs match the Core p. 411 tables', () => {
 	it.each([
