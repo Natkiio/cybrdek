@@ -13,6 +13,9 @@
 		saveCharacter
 	} from '#lib/storage/characters.ts';
 	import { gm } from '#lib/supabase/gm.svelte.ts';
+	import { summarise, listMyCharacters } from '#lib/campaigns/party.ts';
+	import { listCampaigns } from '#lib/campaigns/api.ts';
+	import { latestOnly } from '#lib/lore/latest.ts';
 	import { characterSync } from '#lib/sync/characters.svelte.ts';
 
 	let characters = $state<Character[]>([]);
@@ -26,6 +29,10 @@
 	let importMessage = $state('');
 
 	let deviceOnly = $state.raw(new Set<string>());
+	let campaignLabels = $state<Record<string, string>>({});
+	const latest = latestOnly();
+	const summaries = $derived(new Map(characters.map(character => [character.id, summarise(character.id, character)])));
+	let viewer: string | null | undefined;
 	const statusText = {
 		off: '',
 		syncing: 'SYNCING…',
@@ -35,16 +42,27 @@
 	};
 
 	onMount(() => {
-		void loadCharacters();
+		const visible = () => { if (document.visibilityState === 'visible') void loadCharacters(); };
+		const online = () => void loadCharacters();
+		window.addEventListener('online', online);
+		document.addEventListener('visibilitychange', visible);
+		return () => { latest.begin(); window.removeEventListener('online', online); document.removeEventListener('visibilitychange', visible); };
 	});
 
-	// The cloud changed what's on this device, or the account changed.
-	let seenRevision = characterSync.revision;
+	// Wait only for the session (no network), never for the online GM check.
 	$effect(() => {
-		const revision = characterSync.revision;
+		const owner = gm.userId;
+		const ready = gm.session;
+		void characterSync.revision;
 		untrack(() => {
-			if (revision !== seenRevision) void loadCharacters();
-			seenRevision = revision;
+			if (!ready || viewer !== owner) {
+				latest.begin();
+				characters = [];
+				campaignLabels = {};
+				loading = true;
+			}
+			viewer = owner;
+			if (ready) void loadCharacters();
 		});
 	});
 
@@ -54,10 +72,29 @@
 	}
 
 	async function loadCharacters() {
-		loading = true;
-		characters = await listCharacters();
-		deviceOnly = await listDeviceOnlyIds();
+		const owner = gm.userId;
+		if (!gm.session) return;
+		const current = latest.begin();
+		const [rows, localIds] = await Promise.all([listCharacters(), listDeviceOnlyIds()]);
+		if (!current() || gm.userId !== owner) return;
+		characters = rows;
+		deviceOnly = localIds;
 		loading = false;
+		// Labels are only cleared when the account changes (in the effect above), so a
+		// refresh on refocus/reconnect/sync doesn't blank them while it re-fetches.
+		// Campaign placement lives in the owner's cloud rows, not in the backup
+		// character data. Local cards never wait for this optional online summary.
+		if (!owner) return;
+		const [assigned, campaigns] = await Promise.all([listMyCharacters(owner), listCampaigns(owner)]);
+		if (!current() || gm.userId !== owner) return;
+		if ('error' in assigned) {
+			campaignLabels = Object.fromEntries(rows.filter(row => !localIds.has(row.id)).map(row => [row.id, 'Campaign unavailable']));
+			return;
+		}
+		const names = new Map(campaigns.map(campaign => [campaign.id, campaign.name]));
+		campaignLabels = Object.fromEntries(assigned
+			.filter(row => !localIds.has(row.id) && row.campaignId)
+			.map(row => [row.id, names.get(row.campaignId!) ?? 'Linked campaign']));
 	}
 
 	function roleName(character: Character): string {
@@ -156,6 +193,7 @@
 	}
 </script>
 
+<div class="roster-page wide-page">
 <h1>CHARACTERS</h1>
 
 <div class="roster-tools">
@@ -207,6 +245,7 @@
 	{:else}
 		<div class="roster">
 			{#each characters as character (character.id)}
+				{@const summary = summaries.get(character.id)}
 				<article class="character-row">
 					<div class="identity">
 						{#if renamingId === character.id}
@@ -219,7 +258,11 @@
 						{:else}
 							<h2>{character.name}</h2>
 						{/if}
-						<p class="dim">{roleName(character)}</p>
+						<div class="summary">
+							<span class="role">{roleName(character)}{summary ? ` ${summary.rank}` : ''}</span>
+							<span class="hp">{#if summary && Number.isFinite(summary.hp) && Number.isFinite(summary.maxHp)}{summary.hp} / {summary.maxHp} HP{:else}HP —{/if}</span>
+						</div>
+						{#if campaignLabels[character.id]}<p class="campaign">{campaignLabels[character.id]}</p>{/if}
 					</div>
 
 					<div class="actions">
@@ -249,7 +292,16 @@
 	{/if}
 </Panel>
 
+</div>
+
 <style>
+	.roster-page { max-width: 85rem; }
+	.summary { display: flex; flex-wrap: wrap; gap: 0.35rem 1rem; margin-top: 0.35rem; font-size: 0.85rem; }
+	.role { color: var(--label); }
+	.hp { color: var(--value); font-variant-numeric: tabular-nums; }
+	.identity .campaign { color: var(--muted); margin-top: 0.35rem; font-size: 0.8rem; overflow-wrap: anywhere; }
+	.identity { min-width: 0; }
+	.identity h2 { overflow-wrap: anywhere; font-size: 1.1rem; }
 	.sync,
 	.move {
 		color: var(--bright);
@@ -281,10 +333,10 @@
 	.manage .danger, .danger { border-color: var(--red-dim); color: var(--red-soft); }
 	.choice-actions { margin-top: 0.5rem; }
 
-	@media (min-width: 560px) {
-		.character-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-		.identity { min-width: 14rem; }
-		.actions { justify-content: flex-end; margin-top: 0; }
-		.open { flex: none; order: 2; }
+	@media (min-width: 1000px) {
+		.character-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 27rem); align-items: center; gap: 1.5rem; }
+		.actions { justify-content: flex-end; flex-wrap: nowrap; margin-top: 0; }
+		.open { flex: none; min-width: 5rem; }
+		.manage { max-width: 21rem; }
 	}
 </style>
