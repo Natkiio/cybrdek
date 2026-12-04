@@ -57,7 +57,7 @@
 {/snippet}
 
 <Panel title="ROLL LOG">
-	{#if !secondaryControls}{@render viewControls()}{:else}<p class="source">{showingCampaign ? 'CAMPAIGN' : 'DEVICE'} · LATEST RESULT</p>{/if}
+	{#if !secondaryControls}{@render viewControls()}{:else if entries.length}<p class="source">{showingCampaign ? 'CAMPAIGN' : 'DEVICE'} · LATEST RESULT</p>{/if}
 	{#if gm.userId && sharedRolls.status}<p class="empty" role="status">{sharedRolls.status}</p>{/if}
 	{#if sharedRolls.rejected}<p class="empty" role="status">{sharedRolls.rejected} roll(s) could not be shared. They remain in the device log.</p>{/if}
 	{#if sharedRolls.pending}<p class="empty">{sharedRolls.pending} campaign roll(s) waiting to send.</p>{/if}

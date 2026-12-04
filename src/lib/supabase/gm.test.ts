@@ -12,8 +12,10 @@ vi.mock('#lib/sync/characters.svelte.ts', () => ({ setSyncUser: vi.fn(), syncCha
 vi.mock('./client.ts', () => ({
 	supabase: () => ({
 		auth: { onAuthStateChange: (fn: Listener) => (listener = fn) },
-		rpc: () =>
-			new Promise((resolve) => pending.push((isGm) => resolve({ data: isGm, error: null })))
+		rpc: () => {
+			const answer = new Promise((resolve) => pending.push((isGm) => resolve({ data: isGm, error: null })));
+			return { abortSignal: () => answer };
+		}
 	})
 }));
 
@@ -40,6 +42,14 @@ describe('GM session', () => {
 		pending[0](true);
 		await flush();
 		expect(gm).toMatchObject({ email: 'gm@example.com', isGm: true, ready: true });
+	});
+
+	it('knows who is signed in before the GM lookup answers', async () => {
+		const gm = await freshModule();
+		expect(gm.session).toBe(false);
+		signIn('gm@example.com');
+		// The lookup is still pending (a stalled connection), but local pages can load.
+		expect(gm).toMatchObject({ session: true, ready: false, email: 'gm@example.com' });
 	});
 
 	it('ignores a slow lookup that finishes after sign-out', async () => {

@@ -14,11 +14,16 @@ import { setSyncUser, syncCharacters } from '#lib/sync/characters.svelte.ts';
 import { supabase } from './client.ts';
 
 export const gm = $state({
-	ready: false, // false until the first session check finishes
+	ready: false, // false until the first session check finishes (including the online GM lookup)
+	// True once we know who is signed in. Needs no network, so pages that only
+	// read this device's data wait on this rather than on `ready`.
+	session: false,
 	email: null as string | null,
 	userId: null as string | null,
 	isGm: false
 });
+
+const GM_CHECK_TIMEOUT_MS = 10000;
 
 let started = false;
 // Bumped on every session change. A GM lookup that finishes after a newer
@@ -46,6 +51,7 @@ export function startGmSession() {
 		const sameUser = email === gm.email && gm.ready;
 		gm.email = email;
 		gm.userId = userId;
+		gm.session = true;
 		setMapViewer(userId); // map caches are kept per account
 		// A different person (or nobody) is never the GM until checked again.
 		if (!sameUser) gm.isGm = false;
@@ -60,7 +66,10 @@ async function refreshGm(mine: number) {
 		gm.ready = true;
 		return;
 	}
-	const { data, error } = await supabase().rpc('is_campaign_gm', { campaign: campaign.id });
+	// A stalled connection (bad venue wifi) must not leave `ready` false forever.
+	const { data, error } = await supabase()
+		.rpc('is_campaign_gm', { campaign: campaign.id })
+		.abortSignal(AbortSignal.timeout(GM_CHECK_TIMEOUT_MS));
 	if (mine !== generation) return; // the session changed while we waited
 	gm.isGm = !error && data === true;
 	gm.ready = true;

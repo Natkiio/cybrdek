@@ -163,6 +163,16 @@ test('signed-out Home and roster do not retain the account runner or campaign su
 	await expect(page.locator('article.character-row')).toHaveCount(0);
 });
 
+test('a stalled GM check never hides the runners already on this device', async ({ page }) => {
+	await setup(page, USER);
+	// Registered last, so it wins: the GM lookup never answers (bad venue wifi).
+	await page.context().route(/\/rpc\/is_campaign_gm/, () => {});
+	await page.goto('/');
+	await expect(page.getByRole('region', { name: 'Your character' })).toContainText('Rook', { timeout: 5000 });
+	await page.goto('/characters');
+	await expect(page.locator('article.character-row')).toHaveCount(2, { timeout: 5000 });
+});
+
 test('long names and unknown HP fit phone and laptop without invented values', async ({ page }) => {
 	await setup(page);
 	await page.evaluate(() => new Promise<void>(resolve => {

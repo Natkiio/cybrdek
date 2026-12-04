@@ -20,7 +20,7 @@
 	async function load(owner: string | null) {
 		const current = latest.begin();
 		const rows = await listCharacters();
-		if (!current() || owner !== gm.userId || !gm.ready) return;
+		if (!current() || owner !== gm.userId || !gm.session) return;
 		runners = rows.flatMap(character => {
 			const summary = summarise(character.id, character);
 			return summary ? [{ id: character.id, summary }] : [];
@@ -31,9 +31,11 @@
 		loaded = true;
 	}
 
+	// Wait only for the session (no network), never for the online GM check:
+	// the device's runners must show even on a stalled connection.
 	$effect(() => {
 		const owner = gm.userId;
-		const ready = gm.ready;
+		const ready = gm.session;
 		void characterSync.revision;
 		untrack(() => {
 			if (!ready || viewer !== owner) {

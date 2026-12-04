@@ -49,9 +49,10 @@
 		return () => { latest.begin(); window.removeEventListener('online', online); document.removeEventListener('visibilitychange', visible); };
 	});
 
+	// Wait only for the session (no network), never for the online GM check.
 	$effect(() => {
 		const owner = gm.userId;
-		const ready = gm.ready;
+		const ready = gm.session;
 		void characterSync.revision;
 		untrack(() => {
 			if (!ready || viewer !== owner) {
@@ -72,14 +73,15 @@
 
 	async function loadCharacters() {
 		const owner = gm.userId;
-		if (!gm.ready) return;
+		if (!gm.session) return;
 		const current = latest.begin();
 		const [rows, localIds] = await Promise.all([listCharacters(), listDeviceOnlyIds()]);
 		if (!current() || gm.userId !== owner) return;
 		characters = rows;
 		deviceOnly = localIds;
 		loading = false;
-		campaignLabels = {};
+		// Labels are only cleared when the account changes (in the effect above), so a
+		// refresh on refocus/reconnect/sync doesn't blank them while it re-fetches.
 		// Campaign placement lives in the owner's cloud rows, not in the backup
 		// character data. Local cards never wait for this optional online summary.
 		if (!owner) return;
