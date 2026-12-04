@@ -7,7 +7,7 @@
 	import { clearRolls, getRolls, isCrit, isFumble } from '#lib/rolls/log.svelte.ts';
 
 	// Only the last 5 rolls, everywhere: more gets cluttered (owner, #101).
-	let { characterId, limit = 5 }: { characterId?: string; limit?: number } = $props();
+	let { characterId, limit = 5, secondaryControls = false }: { characterId?: string; limit?: number; secondaryControls?: boolean } = $props();
 	let confirmingClear = $state(false);
 	let campaignView = $state(true);
 	let showingCampaign = $derived(campaignView && sharedRolls.member && CAMPAIGN_ROLLS_ALWAYS_VISIBLE);
@@ -32,7 +32,7 @@
 	}
 </script>
 
-<Panel title="ROLL LOG">
+{#snippet viewControls()}
 	{#if sharedRolls.member && CAMPAIGN_ROLLS_ALWAYS_VISIBLE}
 		<div class="actions">
 			<button type="button" aria-pressed={showingCampaign} onclick={() => (campaignView = true)}>CAMPAIGN</button>
@@ -42,12 +42,9 @@
 			<label class="visibility"><input type="checkbox" bind:checked={sharedRolls.hidden} /> HIDE MY NEXT ROLLS (GM ONLY)</label>
 		{/if}
 	{/if}
-	{#if gm.userId && sharedRolls.status}<p class="empty" role="status">{sharedRolls.status}</p>{/if}
-	{#if sharedRolls.rejected}<p class="empty" role="status">{sharedRolls.rejected} roll(s) could not be shared. They remain in the device log.</p>{/if}
-	{#if sharedRolls.pending}<p class="empty">{sharedRolls.pending} campaign roll(s) waiting to send.</p>{/if}
-	{#if entries.length === 0}
-		<p class="empty">No rolls yet.</p>
-	{:else}
+{/snippet}
+
+{#snippet clearControls()}
 		{#if !showingCampaign}<div class="actions">
 			{#if confirmingClear}
 				<span class="confirm">CLEAR LOG?</span>
@@ -57,12 +54,23 @@
 				<button type="button" onclick={() => (confirmingClear = true)}>CLEAR</button>
 			{/if}
 		</div>{/if}
+{/snippet}
+
+<Panel title="ROLL LOG">
+	{#if !secondaryControls}{@render viewControls()}{:else if entries.length}<p class="source">{showingCampaign ? 'CAMPAIGN' : 'DEVICE'} · LATEST RESULT</p>{/if}
+	{#if gm.userId && sharedRolls.status}<p class="empty" role="status">{sharedRolls.status}</p>{/if}
+	{#if sharedRolls.rejected}<p class="empty" role="status">{sharedRolls.rejected} roll(s) could not be shared. They remain in the device log.</p>{/if}
+	{#if sharedRolls.pending}<p class="empty">{sharedRolls.pending} campaign roll(s) waiting to send.</p>{/if}
+	{#if entries.length === 0}
+		<p class="empty">No rolls yet.</p>
+	{:else}
+		{#if !secondaryControls}{@render clearControls()}{/if}
 
 		<ol class="rolls">
-			{#each entries as entry (entry.id)}
+			{#each entries as entry, index (entry.id)}
 				{@const crit = isCrit(entry)}
 				{@const fumble = isFumble(entry)}
-				<li class:crit class:fumble class="flash">
+				<li class:crit class:fumble class:latest={secondaryControls && index === 0} class="flash">
 					<div class="main">
 						<span class="label">{entry.label}</span>
 						{#if 'userId' in entry}<span class="author" title={entry.userId} aria-label={`Rolled by ${entry.userId}`}>{entry.userId === gm.userId ? 'YOU' : (entry.rollerName ?? `PLAYER ${entry.userId.slice(0, 4)}…${entry.userId.slice(-4)}`)}</span>{/if}
@@ -86,9 +94,20 @@
 			{/each}
 		</ol>
 	{/if}
+	{#if secondaryControls && ((sharedRolls.member && CAMPAIGN_ROLLS_ALWAYS_VISIBLE) || (entries.length && !showingCampaign))}
+		<details class="settings"><summary>ROLL LOG SETTINGS</summary><div class="settings-body">{@render viewControls()}{#if entries.length}{@render clearControls()}{/if}</div></details>
+	{/if}
 </Panel>
 
 <style>
+	.source { color: var(--label); font-size: 0.7rem; letter-spacing: 0.1em; margin: 0 0 0.6rem; }
+	.latest { border-left: 2px solid var(--bright); padding: 0.8rem; }
+	.latest .total { font-size: 2.25rem; }
+	.settings { margin-top: 0.75rem; border-top: 1px solid var(--frame-dim); }
+	.settings summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--label); font-size: 0.7rem; letter-spacing: 0.1em; }
+	.settings-body { padding: 0.5rem 0; }
+	.settings .actions { flex-wrap: wrap; justify-content: flex-start; margin: 0.4rem 0; }
+
 	.visibility { display: flex; align-items: center; gap: 0.5rem; min-height: 44px; color: var(--muted); font-size: 0.75rem; }
 	.actions { display: flex; justify-content: flex-end; align-items: center; gap: 0.4rem; margin: -0.15rem 0 0.7rem; }
 	button { min-height: 44px; padding: 0.35rem 0.7rem; font-size: 0.8rem; }
