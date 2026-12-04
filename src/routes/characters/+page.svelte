@@ -13,6 +13,7 @@
 		saveCharacter
 	} from '#lib/storage/characters.ts';
 	import { gm } from '#lib/supabase/gm.svelte.ts';
+	import CharacterPortrait from '#lib/components/CharacterPortrait.svelte';
 	import { summarise, listMyCharacters } from '#lib/campaigns/party.ts';
 	import { listCampaigns } from '#lib/campaigns/api.ts';
 	import { latestOnly } from '#lib/lore/latest.ts';
@@ -247,6 +248,7 @@
 			{#each characters as character (character.id)}
 				{@const summary = summaries.get(character.id)}
 				<article class="character-row">
+					<CharacterPortrait id={character.id} name={character.name} />
 					<div class="identity">
 						{#if renamingId === character.id}
 							<label class="label" for={`rename-${character.id}`}>HANDLE</label>
