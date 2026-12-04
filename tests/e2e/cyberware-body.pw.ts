@@ -21,8 +21,12 @@ test('starter cyberware highlights its region beside the selection on a phone', 
 	const panel = page.locator('section.panel').filter({ has: page.getByText('CYBERWARE & HUMANITY', { exact: true }) });
 	const names = panel.getByRole('list', { name: 'Installed cyberware' }).locator('button.name');
 	const highlighted = panel.locator('svg .part.active');
+	// The body artwork is a real file that's served (and so precached for offline use).
+	const art = await panel.locator('svg image').getAttribute('href');
+	expect((await page.request.get(art!)).status()).toBe(200);
 	await panel.getByRole('button', { name: 'Shift Tacts', exact: true }).click();
 	await expect(highlighted).toHaveCount(1);
+	await expect(panel.locator('svg .part.active[data-region="eyes"]')).toHaveCount(1);
 	await expect(panel.getByText('Affected region: Eyes')).toBeVisible();
 
 	const diagram = await panel.locator('svg').boundingBox();
