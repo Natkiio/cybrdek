@@ -22,6 +22,7 @@
 		validateStats
 	} from '#lib/rulesets/red/creation.ts';
 	import { derivedStats } from '#lib/rulesets/red/derived.ts';
+	import { randomCharacter } from '#lib/rulesets/red/random-character.ts';
 	import { defaultPicks, kitHumanityLoss, NETRUNNER_KIT, netrunnerKitCyberware, programName } from '#lib/rulesets/red/starter-kits.ts';
 	import { saveCharacter } from '#lib/storage/characters.ts';
 
@@ -40,6 +41,21 @@
 	const KIT_HL = kitHumanityLoss(netrunnerKitCyberware());
 	let saving = $state(false);
 	let saveError = $state('');
+	// True once the player has rolled a random character, so REVIEW offers a reroll.
+	let rolled = $state(false);
+
+	/** Fill every step at random and jump to REVIEW. Nothing saves until CREATE CHARACTER. */
+	function rollRandom() {
+		const c = randomCharacter();
+		handle = c.handle;
+		role = c.role;
+		stats = c.stats;
+		skills = c.skills;
+		takeKit = c.netrunnerKit !== null;
+		if (c.netrunnerKit) kitPicks = [...c.netrunnerKit];
+		rolled = true;
+		step = steps.length - 1;
+	}
 
 	// ---- derived values ($derived recalculates whenever the state it reads changes)
 	const statsLeft = $derived(STAT_POINTS - statPointsSpent(stats));
@@ -127,6 +143,8 @@
 			maxlength="40"
 			onkeydown={(e) => e.key === 'Enter' && !validateHandle(handle).length && (step = 1)}
 		/>
+		<p class="dim or">Or skip the steps:</p>
+		<button type="button" class="random" onclick={rollRandom}>RANDOM CHARACTER</button>
 	</Panel>
 {:else if step === 1}
 	<Panel title="02 // ROLE">
@@ -228,6 +246,10 @@
 	{/each}
 {:else}
 	<Panel title="05 // REVIEW">
+		{#if rolled}
+			<p class="dim">Randomly rolled. Change anything on the earlier steps, or reroll.</p>
+			<button type="button" class="random" onclick={rollRandom}>REROLL</button>
+		{/if}
 		<dl class="review">
 			<div><dt>HANDLE</dt><dd>{handle.trim()}</dd></div>
 			<div><dt>ROLE</dt><dd>{roleDef?.name} · {roleDef?.ability} {STARTING_ROLE_RANK}</dd></div>
@@ -459,6 +481,10 @@
 		font-size: 0.65rem;
 		letter-spacing: 0.12em;
 		cursor: pointer;
+	}
+
+	.or {
+		margin: 1rem 0 0.5rem;
 	}
 
 	.random:hover,
