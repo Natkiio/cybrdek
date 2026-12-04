@@ -9,6 +9,7 @@
 	import { listCharacters } from '#lib/storage/characters.ts';
 	import { characterSync } from '#lib/sync/characters.svelte.ts';
 	import { gm } from '#lib/supabase/gm.svelte.ts';
+	import CharacterPortrait from '#lib/components/CharacterPortrait.svelte';
 
 	let me = $state<{ id: string; summary: PartyMember } | null>(null);
 	let runners = $state<{ id: string; summary: PartyMember }[]>([]);
@@ -57,12 +58,6 @@
 		if (details) { details.open = false; details.querySelector('summary')?.focus(); }
 	}
 
-	// Two letters for the avatar until portraits arrive (#87): "Vex" → VE, "Johnny Silverhand" → JS.
-	const initials = (name: string) => {
-		const words = name.trim().split(/\s+/).filter(Boolean);
-		const letters = words.length > 1 ? words.map((w) => w[0]).join('') : (words[0] ?? '');
-		return letters.slice(0, 2).toUpperCase() || '??';
-	};
 	const pct = (m: PartyMember) => (m.maxHp ? Math.round((m.hp / m.maxHp) * 100) : 0);
 </script>
 
@@ -95,7 +90,7 @@
 		<section class="me" class:hurt={m.wound !== 'unhurt'} class:critical={m.wound === 'mortally'} aria-label="Your character">
 			<span class="kicker">RESUME RUNNER</span>
 			<div class="who">
-				<div class="avatar" aria-hidden="true">{initials(m.name)}</div>
+				<CharacterPortrait id={me.id} name={m.name} />
 				<div class="name"><span class="handle">{m.name}</span><span class="dim">{m.role} {m.rank}</span></div>
 			</div>
 			<div class="hp-line"><span class="hp">{m.hp}<span class="dim">{' '}/ {m.maxHp} HP</span></span><span class="wound">{m.woundLabel}</span></div>
@@ -174,20 +169,6 @@
 		display: flex;
 		align-items: center;
 		gap: 0.75rem;
-	}
-
-	.avatar {
-		width: 3.5rem;
-		height: 3.5rem;
-		flex: none;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		border: 1px solid var(--red);
-		background: var(--bg-2);
-		color: var(--red);
-		font-family: var(--f-label);
-		font-size: 1.1rem;
 	}
 
 	.name {

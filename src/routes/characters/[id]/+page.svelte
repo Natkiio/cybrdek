@@ -42,6 +42,7 @@
 	import { accessRange, actionsLeft, netRunOf, positionOf, seesMeatspace, spendAction, stillRunning, type NetRun } from '#lib/rulesets/red/netrun.ts';
 	import { campaign } from '#lib/campaigns/current.svelte.ts';
 	import { gm } from '#lib/supabase/gm.svelte.ts';
+	import CharacterPortrait from '#lib/components/CharacterPortrait.svelte';
 
 	let character = $state<Character | undefined>(undefined);
 	let loaded = $state(false);
@@ -87,11 +88,6 @@
 		await load();
 	}
 
-	// Two letters for the avatar until portraits arrive (#87).
-	const initials = (name: string) => {
-		const words = name.trim().split(/\s+/).filter(Boolean);
-		return ((words.length > 1 ? words.map((w) => w[0]).join('') : words[0]) ?? '').slice(0, 2).toUpperCase() || '??';
-	};
 
 	// ---- everything below recalculates automatically when `character` changes
 	const ruleset = $derived(rulesets.find((r) => r.id === character?.rulesetId));
@@ -323,7 +319,7 @@
 	<Panel title="CHARACTER FILE"><p class="error">NOT FOUND</p></Panel>
 {:else}
 	<header class="identity">
-		<div class="avatar" aria-hidden="true">{initials(character.name)}</div>
+		<CharacterPortrait id={character.id} name={character.name} editable={inAccount || !gm.userId} />
 		<div class="who">
 			<h1>{character.name}</h1>
 			<p>
@@ -542,20 +538,6 @@
 		align-items: center;
 		gap: 0.8rem;
 		margin-bottom: 1.25rem;
-	}
-
-	.avatar {
-		width: 4rem;
-		height: 4rem;
-		flex: none;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		border: 1px solid var(--red);
-		background: #140508;
-		color: var(--red);
-		font-family: var(--f-label);
-		font-size: 1.25rem;
 	}
 
 	.who {

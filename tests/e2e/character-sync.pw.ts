@@ -25,6 +25,7 @@ interface Row {
 
 class Cloud {
 	rows: Row[] = [];
+	portraits = new Map<string, Buffer>();
 	versions: { version_id: number; data: unknown; updated_at: number }[] = [];
 	reads = 0;
 	saves: string[] = [];
@@ -47,6 +48,23 @@ async function device(browser: Browser, baseURL: string | undefined, cloud: Clou
 			route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(value) });
 		// Like the real functions, both refuse a request for someone else's account.
 		const forSomeoneElse = () => JSON.parse(req.postData() ?? '{}').owner !== who;
+		const portrait = path.match(/\/storage\/v1\/object\/character-portraits\/?(.*)$/);
+		if (portrait) {
+			const key = decodeURIComponent(portrait[1]);
+			if (req.method() === 'POST' || req.method() === 'PUT') {
+				cloud.portraits.set(key, req.postDataBuffer() ?? Buffer.alloc(0));
+				return json({ Key: `character-portraits/${key}` });
+			}
+			if (req.method() === 'DELETE') {
+				const body = JSON.parse(req.postData() ?? '{}') as { prefixes: string[] };
+				body.prefixes.forEach(key => cloud.portraits.delete(key));
+				return json([]);
+			}
+			const file = cloud.portraits.get(key);
+			if (!file) return json({ error: 'not found' }, 400);
+			const start = file.indexOf('RIFF');
+			return route.fulfill({ status: 200, contentType: 'image/webp', body: start >= 0 ? file.subarray(start) : file });
+		}
 		if (path.endsWith('/rpc/my_characters')) {
 			if (forSomeoneElse()) return json({ code: '42501', message: 'This list is for a different account.' }, 403);
 			cloud.reads++;
@@ -138,6 +156,42 @@ test('a character follows the player to a second device, and an edit comes back'
 	await expect(phone.page.getByText('Vex Prime')).toBeVisible();
 	await phone.context.close();
 	await laptop.context.close();
+});
+
+test('a player adds a downscaled portrait and removes it from the sheet', async ({ browser, baseURL }) => {
+	const cloud = new Cloud();
+	cloud.put('u1', 'v', 'Vex');
+	const { context, page } = await device(browser, baseURL, cloud, 'u1');
+	await page.goto('/characters');
+	await expect(page.getByText('Vex')).toBeVisible();
+	await page.goto('/characters/v');
+	await expect(page.getByRole('heading', { name: 'Vex' })).toBeVisible();
+	const image = await page.evaluate(async () => {
+		const canvas = document.createElement('canvas');
+		canvas.width = 800;
+		canvas.height = 400;
+		const context = canvas.getContext('2d')!;
+		context.fillStyle = '#ff0000';
+		context.fillRect(0, 0, 800, 400);
+		return Array.from(new Uint8Array(await (await new Promise<Blob>(resolve => canvas.toBlob(blob => resolve(blob!), 'image/png'))).arrayBuffer()));
+	});
+	await page.getByLabel('Choose portrait image').setInputFiles({ name: 'runner.png', mimeType: 'image/png', buffer: Buffer.from(image) });
+	await expect(page.getByRole('button', { name: 'REMOVE PORTRAIT' })).toBeVisible();
+	await expect(page.locator('.portrait img')).toBeVisible();
+	expect(await page.locator('.portrait img').evaluate((node: HTMLImageElement) => [node.naturalWidth, node.naturalHeight])).toEqual([256, 128]);
+	const saved = [...cloud.portraits.values()][0];
+	const start = saved.indexOf('RIFF');
+	expect(start).toBeGreaterThanOrEqual(0);
+	expect(saved.length).toBeLessThan(512 * 1024);
+	await page.goto('/');
+	await expect(page.locator('.portrait img')).toBeVisible();
+	await page.goto('/characters');
+	await expect(page.locator('.character-row .portrait img')).toBeVisible();
+	await page.goto('/characters/v');
+	await page.getByRole('button', { name: 'REMOVE PORTRAIT' }).click();
+	await expect(page.locator('.portrait img')).toHaveCount(0);
+	expect(cloud.portraits.size).toBe(0);
+	await context.close();
 });
 
 test("another player's characters never reach this device", async ({ browser, baseURL }) => {
