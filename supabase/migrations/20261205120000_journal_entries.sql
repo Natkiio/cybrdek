@@ -32,11 +32,19 @@ create policy "Owners and invited campaign GMs read journals" on public.journal_
 		owner = (select auth.uid())
 		or (shared_with_gm and campaign_id is not null and (select public.is_campaign_gm(campaign_id)))
 	);
+-- Sharing needs membership of that campaign, so nobody can push notes onto
+-- the GM of a campaign they aren't in. Unshared entries may name any campaign.
 create policy "Owners create journals" on public.journal_entries
-	for insert to authenticated with check (owner = (select auth.uid()));
+	for insert to authenticated with check (
+		owner = (select auth.uid())
+		and (not shared_with_gm or (select public.is_campaign_member(campaign_id)))
+	);
 create policy "Owners edit journals" on public.journal_entries
 	for update to authenticated using (owner = (select auth.uid()))
-	with check (owner = (select auth.uid()));
+	with check (
+		owner = (select auth.uid())
+		and (not shared_with_gm or (select public.is_campaign_member(campaign_id)))
+	);
 create policy "Owners remove journals" on public.journal_entries
 	for delete to authenticated using (owner = (select auth.uid()));
 

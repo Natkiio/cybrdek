@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { campaign } from '#lib/campaigns/current.svelte.ts';
 	import { gm } from '#lib/supabase/gm.svelte.ts';
-	import { createEntry, listOwnEntries, listSharedEntries, removeEntry, saveEntry } from '#lib/journal/api.ts';
+	import { createEntry, listOwnEntries, listSharedEntries, NOT_A_MEMBER, removeEntry, saveEntry } from '#lib/journal/api.ts';
 	import { filterCampaign, MAX_BODY, MAX_TITLE, newestFirst, validateEntry, type JournalEntry } from '#lib/journal/logic.ts';
 
 	let entries = $state<JournalEntry[]>([]);
@@ -25,35 +25,54 @@
 	const selected = $derived(entries.find((entry) => entry.id === selectedId));
 	const visible = $derived(filterCampaign(newestFirst(entries), currentOnly ? campaign.id : null));
 
+	// Your own entries depend only on who is signed in, so a campaign switch or the
+	// GM check answering late never clears an entry being written.
 	$effect(() => {
 		if (!gm.session) return;
 		const user = gm.userId;
-		const campaignId = campaign.id;
-		const isGm = gm.isGm;
 		const generation = ++loadGeneration;
 		entries = [];
-		sharedEntries = [];
 		selectedId = null;
 		loading = !!user;
 		error = '';
-		if (user) void load(user, campaignId, isGm, generation);
-		return () => { ++loadGeneration; clearTimeout(timer); };
+		if (user) void load(user, generation);
+		return () => { ++loadGeneration; saveOnLeave(); };
 	});
 
-	async function load(user: string, campaignId: string, isGm: boolean, generation: number) {
+	// Entries shared with you, if you're this campaign's GM: loaded on their own.
+	$effect(() => {
+		const user = gm.userId;
+		const campaignId = campaign.id;
+		const isGm = gm.isGm;
+		sharedEntries = [];
+		if (!user || !isGm) return;
+		let stale = false;
+		listSharedEntries(campaignId)
+			.then((found) => { if (!stale) sharedEntries = found.filter((entry) => entry.owner !== user); })
+			.catch(() => { if (!stale) error = 'Could not load entries shared with you.'; });
+		return () => { stale = true; };
+	});
+
+	async function load(user: string, generation: number) {
 		try {
-			const [own, sharedWithGm] = await Promise.all([
-				listOwnEntries(user),
-				isGm ? listSharedEntries(campaignId) : Promise.resolve([])
-			]);
+			const own = await listOwnEntries(user);
 			if (generation !== loadGeneration) return;
 			entries = own;
-			sharedEntries = sharedWithGm.filter((entry) => entry.owner !== user);
 		} catch (cause) {
 			if (generation === loadGeneration) error = cause instanceof Error ? cause.message : 'Could not load journals.';
 		} finally {
 			if (generation === loadGeneration) loading = false;
 		}
+	}
+
+	/** Leaving mid-debounce: send the last edit now rather than drop it. */
+	function saveOnLeave() {
+		clearTimeout(timer);
+		const user = gm.userId;
+		const id = selectedId;
+		const nextTitle = title.trim();
+		if (!user || !id || savedRevision === revision || validateEntry(nextTitle, body)) return;
+		void saveEntry(user, id, { title: nextTitle, body, shared_with_gm: shared }).catch(() => {});
 	}
 
 	async function flushSave(): Promise<boolean> {
@@ -76,8 +95,10 @@
 					entries = entries.map((entry) => entry.id === id ? saved : entry);
 					savedRevision = target;
 					status = savedRevision === revision ? 'SAVED' : 'SAVING…';
-				} catch {
-					status = 'SAVE FAILED. Check your connection and retry.';
+				} catch (cause) {
+					status = cause instanceof Error && cause.message === NOT_A_MEMBER
+						? `SAVE FAILED: ${NOT_A_MEMBER}`
+						: 'SAVE FAILED. Check your connection and retry.';
 					return;
 				}
 			}
@@ -126,9 +147,9 @@
 			await removeEntry(gm.userId, selectedId);
 			entries = entries.filter((entry) => entry.id !== selectedId);
 			selectedId = null;
-		deleting = false;
-		status = '';
-		revision = savedRevision = 0;
+			deleting = false;
+			status = '';
+			revision = savedRevision = 0;
 		} catch (cause) {
 			error = cause instanceof Error ? cause.message : 'Could not delete the entry.';
 		} finally { working = false; }

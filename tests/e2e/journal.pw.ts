@@ -60,3 +60,20 @@ test('signed-out visitors get a sign-in link', async ({ page }) => {
 	await expect(link).toHaveAttribute('href', '/account');
 	await expect(link).toHaveCSS('min-height', '44px');
 });
+
+test('leaving the page mid-autosave still saves the last words', async ({ page }) => {
+	await signedIn(page.context());
+	const row = { id: 'entry-1', owner: 'runner', title: 'Notes', body: '', campaign_id: null, shared_with_gm: false,
+		created_at: '2026-12-05T12:00:00Z', updated_at: '2026-12-05T12:00:00Z' };
+	await page.context().route(/\/rest\/v1\/journal_entries(?:\?|$)/, (route) => {
+		const request = route.request();
+		const json = (value: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(value) });
+		if (request.method() === 'PATCH') Object.assign(row, JSON.parse(request.postData() ?? '{}'));
+		return json(request.method() === 'GET' ? [row] : row);
+	});
+	await page.goto('/journal');
+	await page.getByRole('button', { name: /Notes/ }).click();
+	await page.getByLabel('BODY').fill('Last line before leaving.');
+	await page.getByRole('link', { name: 'CYBRDEK://' }).click(); // well inside the 600ms debounce
+	await expect.poll(() => row.body).toBe('Last line before leaving.');
+});

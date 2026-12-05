@@ -67,17 +67,27 @@ it('keeps an unshared entry private and lets its owner edit and delete it', asyn
 
 it('shows only explicitly shared entries to the linked campaign GM, read-only', async () => {
 	const shared = await insert(PLAYER, 'Shared', campaign, true);
-	const other = await insert(PLAYER, 'Other GM', rivalCampaign, true);
 	expect(shared.error).toBeNull();
-	expect(other.error).toBeNull();
 	expect((await visible(GM)).rows).toEqual([{ title: 'Shared' }]);
-	expect((await visible(RIVAL)).rows).toEqual([{ title: 'Other GM' }]);
+	expect((await visible(RIVAL)).rows).toEqual([]);
 	expect((await visible(OTHER)).rows).toEqual([]);
 	expect((await as(GM, 'update public.journal_entries set title = $1 where id = $2 returning id', ['Stolen', shared.rows[0].id])).rows).toEqual([]);
 	expect((await as(GM, 'delete from public.journal_entries where id = $1 returning id', [shared.rows[0].id])).rows).toEqual([]);
 	expect((await as(PLAYER, 'update public.journal_entries set shared_with_gm = false where id = $1', [shared.rows[0].id])).error).toBeNull();
 	expect((await visible(GM)).rows).toEqual([]);
-	expect((await visible(PLAYER)).rows.map((row) => row.title)).toEqual(['Other GM', 'Shared']);
+	expect((await visible(PLAYER)).rows.map((row) => row.title)).toEqual(['Shared']);
+});
+
+it("can't share with the GM of a campaign the player isn't in", async () => {
+	expect((await insert(PLAYER, 'Pushed', rivalCampaign, true)).error).toBe('42501');
+	const parked = await insert(PLAYER, 'Parked', rivalCampaign);
+	expect(parked.error).toBeNull();
+	expect((await as(PLAYER, 'update public.journal_entries set shared_with_gm = true where id = $1', [parked.rows[0].id])).error).toBe('42501');
+	expect((await as(PLAYER, 'update public.journal_entries set campaign_id = $1 where id = $2', [rivalCampaign, parked.rows[0].id])).error).toBeNull();
+	const moved = await insert(PLAYER, 'Moved', campaign, true);
+	expect((await as(PLAYER, 'update public.journal_entries set campaign_id = $1 where id = $2', [rivalCampaign, moved.rows[0].id])).error).toBe('42501');
+	expect((await visible(RIVAL)).rows).toEqual([]);
+	await as(PLAYER, 'delete from public.journal_entries where title in ($1, $2)', ['Parked', 'Moved']);
 });
 
 it('rejects spoofed ownership, anonymous writes and oversized content', async () => {
