@@ -1,6 +1,7 @@
 <script lang="ts">
 	import MyCharacterPanel from '#lib/components/campaigns/MyCharacterPanel.svelte';
 	import PartyPanel from '#lib/components/campaigns/PartyPanel.svelte';
+	import MessageComposer from '#lib/components/messages/MessageComposer.svelte';
 	import Panel from '#lib/components/Panel.svelte';
 	import {
 		campaignDisplayName,
@@ -123,7 +124,8 @@
 		{ href: '/net', icon: '◆', label: 'NET' },
 		{ href: '/map', icon: '▦', label: 'MAP' },
 		{ href: '/lore', icon: '≡', label: 'LORE' },
-		{ href: '/campaigns/party', icon: '◉', label: 'PARTY' }
+		{ href: '/campaigns/party', icon: '◉', label: 'PARTY' },
+		{ href: '/messages', icon: '✉', label: 'MESSAGES' }
 	];
 
 	const roleLabel = (c: CampaignListing) => (c.role === 'gm' ? 'GM' : c.role === 'player' ? 'PLAYER' : 'PUBLIC');
@@ -182,6 +184,7 @@
 
 			{#if gm.isGm}
 				<!-- Keyed: a new account or campaign gets a fresh panel, never the last one's contents. -->
+				{#key `${gm.userId}:${campaign.id}`}<MessageComposer campaignId={campaign.id} />{/key}
 				{#key `${gm.userId}:${campaign.id}`}<PartyPanel campaignId={campaign.id} />{/key}
 			{:else if gm.userId && myRole === 'player'}
 				{#key `${gm.userId}:${campaign.id}`}

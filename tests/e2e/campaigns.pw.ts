@@ -9,7 +9,7 @@ const MINE = 'c0000000-0000-4000-8000-000000000002';
 
 interface Fake {
 	campaigns: { id: string; name: string; is_public: boolean }[];
-	members: { campaign_id: string; role: string }[];
+	members: { campaign_id: string; user_id: string; role: string }[];
 	gmOf: string[];
 	loreRequests: string[];
 	loreInserts: Record<string, unknown>[];
@@ -29,7 +29,7 @@ async function fakeSupabase(page: Page, fake: Fake) {
 		if (path.endsWith('/rpc/create_campaign')) {
 			const name = JSON.parse(req.postData() ?? '{}').campaign_name;
 			fake.campaigns.push({ id: MINE, name, is_public: false });
-			fake.members.push({ campaign_id: MINE, role: 'gm' });
+			fake.members.push({ campaign_id: MINE, user_id: 'u1', role: 'gm' }); // like real rows: one per user
 			fake.gmOf.push(MINE);
 			return json(MINE);
 		}
