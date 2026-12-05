@@ -4,6 +4,7 @@
 	import { onMount, untrack } from 'svelte';
 	import { afterNavigate } from '$app/navigation';
 	import BootScreen from '#lib/components/BootScreen.svelte';
+	import IncomingTransmission from '#lib/components/messages/IncomingTransmission.svelte';
 	import { shouldBoot } from '#lib/boot/boot.ts';
 	import { startCampaignRolls } from '#lib/rolls/campaign.svelte.ts';
 	import { page } from '$app/state';
@@ -18,6 +19,7 @@
 		{ href: '/campaigns', label: 'CAMPAIGNS' },
 		{ href: '/characters', label: 'CHARACTERS' },
 		{ href: '/journal', label: 'JOURNAL' },
+		{ href: '/messages', label: 'MESSAGES' },
 		{ href: '/dice', label: 'DICE' },
 		{ href: '/combat', label: 'COMBAT' },
 		{ href: '/net', label: 'NET' },
@@ -70,6 +72,7 @@
 </svelte:head>
 
 {#if booting}<BootScreen onfinish={() => (booting = false)} />{/if}
+<IncomingTransmission />
 
 <!-- One compact bar on every screen (#101). Laptops show the sections inline;
      phones show where you are and open the full list from the menu button. -->
