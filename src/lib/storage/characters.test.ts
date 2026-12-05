@@ -20,6 +20,12 @@ const raw = async () => {
 };
 const sheet = (id: string, name = id): Character => ({ id, name, rulesetId: 'cyberpunk-red', stats: {}, skills: {}, extra: {} });
 const names = async () => (await store.listCharacters()).map((c) => c.name).sort();
+/** A device-only character, as made before an account was needed (#140). */
+const legacy = async (id: string, name = id) => {
+	const db = await new Dexie('cybrdek').open();
+	await db.table('characters').put({ ...sheet(id, name), updatedAt: 1 });
+	db.close();
+};
 
 beforeEach(async () => {
 	user = null;
@@ -29,10 +35,16 @@ beforeEach(async () => {
 });
 
 describe('whose characters show', () => {
-	it('signed out: a new character stays on the device, and no sync fields reach the app', async () => {
-		await store.saveCharacter(sheet('a'));
+	it('signed out: a new character needs an account, so nothing is saved', async () => {
+		await expect(store.saveCharacter(sheet('a'))).rejects.toThrow(store.SIGN_IN_TO_SAVE);
+		expect(await raw()).toEqual([]);
+	});
+
+	it('signed out: an older device-only character still opens and saves, with no sync fields', async () => {
+		await legacy('a');
+		await store.saveCharacter(sheet('a', 'Edited'));
 		expect((await raw())[0].ownerId).toBeUndefined();
-		expect(await store.getCharacter('a')).toEqual(sheet('a'));
+		expect(await store.getCharacter('a')).toEqual(sheet('a', 'Edited'));
 	});
 
 	it('signed in: a new character belongs to the account and waits to sync', async () => {
@@ -64,38 +76,44 @@ describe('whose characters show', () => {
 	});
 });
 
-describe('moving in is the player\'s choice', () => {
-	it('signing in leaves device-only characters alone, and edits keep them there', async () => {
-		await store.saveCharacter(sheet('old'));
+describe('signing in moves device-only characters into the account (#140)', () => {
+	it('moves every one, ready to sync, and counts them', async () => {
+		await legacy('old');
+		await legacy('older');
 		user = 'u1';
-		await store.saveCharacter(sheet('old', 'Renamed'));
-		expect((await raw())[0].ownerId).toBeUndefined();
-		expect(await store.listDeviceOnlyIds()).toEqual(new Set(['old']));
+		expect(await store.adoptDeviceCharacters('u1')).toBe(2);
+		expect(await raw()).toEqual(expect.arrayContaining([
+			expect.objectContaining({ id: 'old', ownerId: 'u1', dirty: true }),
+			expect.objectContaining({ id: 'older', ownerId: 'u1', dirty: true })
+		]));
+		expect(await store.listDeviceOnlyIds()).toEqual(new Set());
+		expect(await store.pendingUploads('u1')).toBe(2);
 	});
 
-	it('moveToAccount moves it', async () => {
-		await store.saveCharacter(sheet('old'));
-		user = 'u1';
-		await store.moveToAccount('old');
-		expect((await raw())[0]).toMatchObject({ ownerId: 'u1', dirty: true });
-		expect(await store.isInAccount('old')).toBe(true);
-	});
-
-	it("needs an account, and can't take another account's", async () => {
-		await store.saveCharacter(sheet('old'));
-		await store.moveToAccount('old');
-		expect((await raw())[0].ownerId).toBeUndefined();
+	it("never takes another account's characters", async () => {
 		user = 'u1';
 		await store.saveCharacter(sheet('mine'));
-		user = 'u2';
-		await store.moveToAccount('mine');
-		expect((await raw()).find((r) => r.id === 'mine')?.ownerId).toBe('u1');
+		expect(await store.adoptDeviceCharacters('u2')).toBe(0);
+		expect((await raw())[0].ownerId).toBe('u1');
+	});
+
+	it('does nothing once the account has changed mid-way', async () => {
+		await legacy('old');
+		expect(await store.adoptDeviceCharacters('u1', () => false)).toBe(0);
+		expect((await raw())[0].ownerId).toBeUndefined();
+	});
+
+	it('signed in, saving an older device-only character puts it in the account', async () => {
+		await legacy('old');
+		user = 'u1';
+		await store.saveCharacter(sheet('old', 'Renamed'));
+		expect((await raw())[0]).toMatchObject({ ownerId: 'u1', dirty: true, name: 'Renamed' });
 	});
 });
 
 describe('deleting', () => {
 	it('device-only is removed at once', async () => {
-		await store.saveCharacter(sheet('a'));
+		await legacy('a');
 		await store.deleteCharacter('a');
 		expect(await raw()).toEqual([]);
 	});
@@ -133,7 +151,7 @@ describe('sync bookkeeping', () => {
 	});
 
 	it('a pull keeps a device-only character with the same id, under a new id', async () => {
-		await store.saveCharacter(sheet('a', 'Device copy'));
+		await legacy('a', 'Device copy');
 		user = 'u1';
 		const remote = { id: 'a', data: {}, updated_at: 9, deleted_at: null };
 		expect(await store.applyRemote('u1', remote, sheet('a', 'Cloud copy'), undefined, () => true)).toBe(true);

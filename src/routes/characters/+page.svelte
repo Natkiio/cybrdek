@@ -8,7 +8,6 @@
 		deleteCharacter,
 		listCharacters,
 		listDeviceOnlyIds,
-		moveToAccount,
 		renameCharacter,
 		saveCharacter
 	} from '#lib/storage/characters.ts';
@@ -66,11 +65,6 @@
 			if (ready) void loadCharacters();
 		});
 	});
-
-	async function moveIn(id: string) {
-		await moveToAccount(id);
-		await loadCharacters();
-	}
 
 	async function loadCharacters() {
 		const owner = gm.userId;
@@ -199,7 +193,8 @@
 
 <div class="roster-tools">
 	<a href="/characters/new">+ NEW CHARACTER</a>
-	<button type="button" onclick={() => importInput?.click()}>IMPORT</button>
+	<!-- Imports are new characters, so they need an account too (#140). -->
+	{#if gm.userId}<button type="button" onclick={() => importInput?.click()}>IMPORT</button>{/if}
 	<input
 		class="file-input"
 		type="file"
@@ -231,11 +226,24 @@
 
 {#if importMessage}<p class="import-success" role="status">{importMessage}</p>{/if}
 
-{#if gm.email && characterSync.status !== 'off'}
+{#if gm.userId && characterSync.status !== 'off'}
 	<p class="sync" role="status">{statusText[characterSync.status]}</p>
+	{#if characterSync.pending && characterSync.status !== 'syncing' && characterSync.status !== 'synced'}
+		<p class="pending">{characterSync.pending} {characterSync.pending === 1 ? 'CHANGE' : 'CHANGES'} WAITING TO UPLOAD. Don't clear this browser's data until they're synced.</p>
+	{/if}
+	{#if characterSync.adopted}
+		<p class="dim">Moved {characterSync.adopted} {characterSync.adopted === 1 ? 'character' : 'characters'} from this device into your account.</p>
+	{/if}
 	{#if characterSync.message}<p class="dim">{characterSync.message}</p>{/if}
-{:else if gm.ready && !gm.email}
-	<p class="dim">Saved on this device only. <a href="/account">Sign in</a> to keep characters in your account.</p>
+{:else if gm.session && !gm.userId}
+	<div class="sign-in-note">
+		{#if characters.length}
+			<p class="unsaved">NOT BACKED UP: these characters are only on this device. Sign in and they move into your account.</p>
+		{:else}
+			<p class="dim">Sign in to make characters. They're kept in your account, on every device.</p>
+		{/if}
+		<a class="sign-in" href="/account">SIGN IN</a>
+	</div>
 {/if}
 
 <Panel title="ROSTER">
@@ -264,6 +272,7 @@
 							<span class="role">{roleName(character)}{summary ? ` ${summary.rank}` : ''}</span>
 							<span class="hp">{#if summary && Number.isFinite(summary.hp) && Number.isFinite(summary.maxHp)}{summary.hp} / {summary.maxHp} HP{:else}HP —{/if}</span>
 						</div>
+						{#if !gm.userId && deviceOnly.has(character.id)}<p class="unsaved">NOT BACKED UP</p>{/if}
 						{#if campaignLabels[character.id]}<p class="campaign">{campaignLabels[character.id]}</p>{/if}
 					</div>
 
@@ -272,9 +281,6 @@
 						<!-- Managing a character is secondary to opening it, and kept apart from it (#101). -->
 						<div class="manage">
 							<button type="button" onclick={() => downloadCharacter(character)}>EXPORT</button>
-							{#if gm.email && deviceOnly.has(character.id)}
-								<button type="button" class="move" onclick={() => void moveIn(character.id)}>MOVE TO MY ACCOUNT</button>
-							{/if}
 							{#if renamingId === character.id}
 								<button onclick={() => void saveRename(character.id)}>SAVE</button>
 								<button onclick={cancelRename}>CANCEL</button>
@@ -304,14 +310,13 @@
 	.identity .campaign { color: var(--muted); margin-top: 0.35rem; font-size: 0.8rem; overflow-wrap: anywhere; }
 	.identity { min-width: 0; }
 	.identity h2 { overflow-wrap: anywhere; font-size: 1.1rem; }
-	.sync,
-	.move {
-		color: var(--bright);
-	}
-
-	.move {
-		border-color: var(--bright-dim);
-	}
+	.sync { color: var(--bright); }
+	.pending { color: var(--label); }
+	.unsaved { color: var(--red); font-family: var(--f-label); font-size: 0.75rem; letter-spacing: 0.08em; }
+	.identity .unsaved { margin-top: 0.35rem; }
+	.sign-in-note { margin: 0 0 1rem; }
+	.sign-in-note p { margin: 0 0 0.5rem; }
+	.sign-in { display: inline-flex; align-items: center; min-height: 44px; border: 1px solid var(--red-dim); padding: 0.4rem 0.8rem; font-family: var(--f-label); font-size: 0.65rem; letter-spacing: 0.1em; color: var(--bright); }
 
 	.roster-tools { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0 0 1rem; }
 	.roster-tools a, .open { display: inline-flex; align-items: center; min-height: 44px; border: 1px solid var(--red-dim); padding: 0.4rem 0.8rem; font-family: var(--f-label); font-size: 0.65rem; letter-spacing: 0.1em; }

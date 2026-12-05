@@ -3,8 +3,9 @@ import type { Character } from '#lib/engine/types.ts';
 import { supabase } from '#lib/supabase/client.ts';
 import type { LocalRow, RemoteRow } from '#lib/sync/plan.ts';
 
-// With no ownerId a character is on this device only, as it always was. With
-// one, it belongs to that account: only they see it here, and it syncs.
+// With no ownerId a character is on this device only: an older one, made
+// before an account was needed (#140). Signing in moves it into the account.
+// With an ownerId it belongs to that account: only they see it here, and it syncs.
 type StoredCharacter = Character & {
 	updatedAt: number;
 	ownerId?: string;
@@ -62,6 +63,8 @@ export function onCharacterChange(listener: () => void) {
 	onChange = listener;
 }
 
+export const SIGN_IN_TO_SAVE = 'Sign in to save a new character.';
+
 export async function saveCharacter(character: Character): Promise<void> {
 	const db = getDatabase();
 	// Saving must never silently fail, or the wizard would open a character that doesn't exist.
@@ -71,10 +74,12 @@ export async function saveCharacter(character: Character): Promise<void> {
 	const copy = cloneCharacter(character);
 	const ownerId = await db.transaction('rw', db.characters, async () => {
 		const existing = await db.characters.get(copy.id);
+		// New characters need an account, so they're never only on one device (#140).
+		if (!user && !existing) throw new Error(SIGN_IN_TO_SAVE);
 		if (existing?.ownerId !== undefined && existing.ownerId !== user) await moveAside(db, existing);
 		const kept = existing?.ownerId === user ? existing : undefined;
-		// New characters join the account. An older device-only one waits for moveToAccount.
-		const owner = kept?.ownerId ?? (existing && existing.ownerId === undefined ? undefined : user);
+		// Signed in, every save is the account's. Signed out, an older device-only one stays so.
+		const owner = user;
 		await db.characters.put({
 			...copy,
 			updatedAt: Date.now(),
@@ -155,18 +160,27 @@ export async function isInAccount(id: string): Promise<boolean> {
 	return row?.ownerId !== undefined && row.ownerId === (await currentUser());
 }
 
-/** The player's choice: move a device-only character into their account. */
-export async function moveToAccount(id: string): Promise<void> {
+/**
+ * Move every device-only character into `user`'s account, so it syncs (#140).
+ * Runs before each sync. Returns how many moved.
+ */
+export async function adoptDeviceCharacters(user: string, current: StillCurrent = () => true): Promise<number> {
 	const db = getDatabase();
-	const user = await currentUser();
-	if (!db || !user) return;
+	if (!db) return 0;
 	const moved = await db.transaction('rw', db.characters, async () => {
-		const row = await db.characters.get(id);
-		if (!row || row.ownerId !== undefined) return false;
-		await db.characters.put({ ...row, ownerId: user, dirty: true, updatedAt: Date.now(), rev: newRev() });
-		return true;
+		const rows = (await db.characters.toArray()).filter((row) => row.ownerId === undefined);
+		if (!current() || !rows.length) return 0;
+		const now = Date.now();
+		await db.characters.bulkPut(rows.map((row) => ({ ...row, ownerId: user, dirty: true, updatedAt: Math.max(row.updatedAt, now), rev: newRev() })));
+		return rows.length;
 	});
-	if (moved) onChange();
+	return moved;
+}
+
+/** How many of `user`'s changes on this device haven't reached the cloud yet. */
+export async function pendingUploads(user: string): Promise<number> {
+	const rows = (await getDatabase()?.characters.toArray()) ?? [];
+	return rows.filter((row) => row.ownerId === user && row.dirty).length;
 }
 
 // ---- used by sync only. Each write takes the account it was planned for and

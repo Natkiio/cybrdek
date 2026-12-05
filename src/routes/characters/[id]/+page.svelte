@@ -357,6 +357,8 @@
 				<span class="role">{role?.name ?? 'No Role'} {roleRank}</span>
 				{#if role}<span class="dim">· {role.ability} · {ipOf(character.extra)} IP</span>{/if}
 			</p>
+			<!-- Signed out, a character here is on this device only (#140). -->
+			{#if gm.session && !gm.userId}<p class="unsaved">NOT BACKED UP <a href="/account">SIGN IN</a></p>{/if}
 		</div>
 	</header>
 	<CommandLine onaction={runCommand} />
@@ -585,6 +587,29 @@
 
 	.identity p {
 		margin: 0.2rem 0 0;
+	}
+
+	.identity .unsaved {
+		font-family: var(--f-label);
+		font-size: 0.75rem;
+		letter-spacing: 0.08em;
+		color: var(--red);
+	}
+
+	.identity .unsaved {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0 0.75rem;
+	}
+
+	.unsaved a {
+		display: inline-flex;
+		align-items: center;
+		min-height: 44px;
+		padding: 0 0.6rem;
+		border: 1px solid var(--red-dim);
+		color: var(--bright);
 	}
 
 	.role {
