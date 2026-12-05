@@ -1,15 +1,18 @@
 // Keeps a signed-in player's characters in step with the cloud (SY-1, #52).
-// The device stays the working copy, so the sheet works offline at the table.
+// The cloud is where an account's characters are kept (#140); the device keeps
+// a working copy, so the sheet works offline at the table and edits queue.
 // `characterSync` is a shared reactive object, like `gm`.
 
 import type { Character } from '#lib/engine/types.ts';
 import { exportCharacter, parseCharacterFile } from '#lib/storage/backup.ts';
 import {
+	adoptDeviceCharacters,
 	applyRemote,
 	dropRow,
 	forgetOtherAccounts,
 	markPushed,
 	onCharacterChange,
+	pendingUploads,
 	rowToPush,
 	syncRows
 } from '#lib/storage/characters.ts';
@@ -23,6 +26,8 @@ const isOffline = () => navigator.onLine === false;
 export const characterSync = $state({
 	status: 'off' as 'off' | 'syncing' | 'synced' | 'offline' | 'error',
 	message: '',
+	adopted: 0, // device-only characters the last sign-in moved into the account
+	pending: 0, // changes on this device the cloud hasn't got yet
 	revision: 0 // goes up when the cloud changed characters on this device
 });
 
@@ -139,11 +144,20 @@ async function runSync(): Promise<boolean> {
 	const current = () => mine === generation;
 	if (!account) {
 		characterSync.status = 'off';
+		characterSync.pending = 0;
 		return false;
+	}
+	// Older device-only characters join the account first, offline too, so they queue (#140).
+	const moved = await adoptDeviceCharacters(account, current);
+	if (!current()) return true;
+	if (moved) {
+		characterSync.adopted += moved;
+		characterSync.revision++;
 	}
 	if (isOffline()) {
 		characterSync.status = 'offline';
-		return false;
+		await countPending(account, current);
+		return !current();
 	}
 	characterSync.status = 'syncing';
 	try {
@@ -156,7 +170,13 @@ async function runSync(): Promise<boolean> {
 			characterSync.message = e instanceof Error ? e.message : String(e);
 		}
 	}
+	await countPending(account, current);
 	return !current();
+}
+
+async function countPending(account: string, current: () => boolean) {
+	const pending = await pendingUploads(account);
+	if (current()) characterSync.pending = pending;
 }
 
 function schedule(delay: number) {
@@ -183,6 +203,8 @@ export function setSyncUser(next: string | undefined) {
 	}
 	characterSync.status = next ? 'syncing' : 'off';
 	characterSync.message = '';
+	characterSync.adopted = 0;
+	characterSync.pending = 0;
 	setTimeout(() => {
 		if (!current()) return; // the account changed again before this ran
 		void forgetOtherAccounts(next, current).then(() => {

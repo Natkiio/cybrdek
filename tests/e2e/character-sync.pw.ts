@@ -264,11 +264,12 @@ test('signing out takes account characters off the device; the cloud keeps them'
 	await page.goto('/characters');
 	await expect(page.getByText('Vex')).toBeVisible();
 	await synced(page);
-	await seedDeviceOnly(page, 'local', 'Device Only');
 
 	await page.goto('/account');
 	await page.getByRole('button', { name: 'SIGN OUT' }).click();
 	await expect(page.getByRole('button', { name: 'SIGN IN', exact: true })).toBeVisible();
+	// Signed in, a device-only character would move into the account (#140), so it's added after.
+	await seedDeviceOnly(page, 'local', 'Device Only');
 	await page.goto('/characters');
 	await expect(page.getByRole('heading', { name: 'Device Only' })).toBeVisible();
 	await expect(page.getByText('Vex')).toHaveCount(0);
@@ -293,36 +294,65 @@ test('signing out takes account characters off the device; the cloud keeps them'
 	await context.close();
 });
 
-test('an older device-only character moves in only when the player chooses', async ({ browser, baseURL }) => {
+test('signing in moves an older device-only character into the account by itself (#140)', async ({ browser, baseURL }) => {
 	const cloud = new Cloud();
 	const { context, page } = await device(browser, baseURL, cloud, 'u1');
 	await page.goto('/characters');
 	await synced(page);
 	await seedDeviceOnly(page, 'old', 'Old Timer');
-	await page.reload();
+	await page.reload(); // as when the app opens signed in
 	await expect(page.getByText('Old Timer')).toBeVisible();
-	await synced(page);
-	expect(cloud.of('u1', 'old')).toBeUndefined();
-
-	await page.getByRole('button', { name: 'MOVE TO MY ACCOUNT' }).click();
 	await expect.poll(() => cloud.of('u1', 'old')?.data.name).toBe('Old Timer');
-	await expect(page.getByRole('button', { name: 'MOVE TO MY ACCOUNT' })).toHaveCount(0);
+	await expect(page.getByText('Moved 1 character from this device into your account.')).toBeVisible();
+	await expect(page.getByText('NOT BACKED UP')).toHaveCount(0);
 	await context.close();
 });
 
-test('with no account nothing changes, and nothing is sent', async ({ browser, baseURL }) => {
+test('edits made offline are counted until they upload', async ({ browser, baseURL }) => {
+	const cloud = new Cloud();
+	cloud.put('u1', 'v', 'Vex');
+	const { context, page } = await device(browser, baseURL, cloud, 'u1');
+	await page.goto('/characters');
+	await synced(page);
+	await context.setOffline(true);
+	await renameTo(page, 'Vex', 'Vex Offline');
+	await expect(page.getByText('1 CHANGE WAITING TO UPLOAD', { exact: false })).toBeVisible();
+	expect(cloud.of('u1', 'v')?.data.name).toBe('Vex');
+	await context.setOffline(false);
+	await nudge(page);
+	await expect.poll(() => cloud.of('u1', 'v')?.data.name).toBe('Vex Offline');
+	await synced(page);
+	await expect(page.getByText('WAITING TO UPLOAD', { exact: false })).toHaveCount(0);
+	await context.close();
+});
+
+test('with no account an older character still opens, is marked NOT BACKED UP, and nothing is sent', async ({ browser, baseURL }) => {
 	const cloud = new Cloud();
 	const { context, page } = await device(browser, baseURL, cloud);
 	await page.goto('/characters');
 	await expect(page.getByText('No characters on file.')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'IMPORT' })).toHaveCount(0);
 	await seedDeviceOnly(page, 'solo', 'Solo Player');
 	await page.reload();
 	await expect(page.getByText('Solo Player')).toBeVisible();
-	await expect(page.getByText('Saved on this device only.')).toBeVisible();
+	await expect(page.getByText('NOT BACKED UP: these characters are only on this device.', { exact: false })).toBeVisible();
 	await renameTo(page, 'Solo Player', 'Still Solo');
+	await page.goto('/characters/solo');
+	await expect(page.locator('.unsaved').filter({ hasText: 'NOT BACKED UP' }).getByRole('link', { name: 'SIGN IN' })).toBeVisible();
 	await page.waitForTimeout(2000);
 	expect(cloud.reads).toBe(0);
 	expect(cloud.saves).toEqual([]);
+	await context.close();
+});
+
+test('with no account the creator asks you to sign in first', async ({ browser, baseURL }) => {
+	const { context, page } = await device(browser, baseURL, new Cloud());
+	await page.goto('/characters/new');
+	await expect(page.getByText('SIGN IN FIRST')).toBeVisible();
+	const panel = page.locator('section').filter({ hasText: 'SIGN IN FIRST' }).last();
+	await expect(panel.getByRole('link', { name: 'SIGN IN', exact: true })).toHaveAttribute('href', '/account');
+	await expect(panel.getByRole('link', { name: 'MAKE AN ACCOUNT' })).toHaveAttribute('href', '/account?new');
+	await expect(page.getByRole('button', { name: 'NEXT →' })).toHaveCount(0);
 	await context.close();
 });
 

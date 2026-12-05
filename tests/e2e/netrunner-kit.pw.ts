@@ -1,10 +1,11 @@
 import { test, expect } from '@playwright/test';
+import { signedIn } from './signed-in.ts';
 import { openFold } from './sheet.ts';
 
 // A new Netrunner can start with the Streetrat kit (Core p. 103): a loaded
 // Standard deck and Virtuality Goggles, ready for the NET on the sheet.
 test('creating a Netrunner with the starter kit gives a working deck', async ({ page }) => {
-	await page.context().route(/supabase\.co/, (route) => route.abort());
+	await signedIn(page.context());
 	await page.setViewportSize({ width: 360, height: 740 });
 	await page.goto('/characters/new');
 	await page.getByPlaceholder('e.g. Johnny Silverhand').fill('Kit Runner');
@@ -42,7 +43,7 @@ test('creating a Netrunner with the starter kit gives a working deck', async ({ 
 });
 
 test('a Netrunner can skip the kit and start with no gear', async ({ page }) => {
-	await page.context().route(/supabase\.co/, (route) => route.abort());
+	await signedIn(page.context());
 	await page.goto('/characters/new');
 	await page.getByPlaceholder('e.g. Johnny Silverhand').fill('Bare Runner');
 	await page.getByRole('button', { name: 'NEXT →' }).click();

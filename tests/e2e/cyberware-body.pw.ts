@@ -1,8 +1,9 @@
 import { test, expect } from '@playwright/test';
+import { signedIn } from './signed-in.ts';
 import { openFold } from './sheet.ts';
 
 test('starter cyberware highlights its region beside the selection on a phone', async ({ page, context }) => {
-	await context.route(/supabase\.co/, (route) => route.abort());
+	await signedIn(context);
 	await page.setViewportSize({ width: 360, height: 740 });
 	await page.goto('/characters/new');
 	await page.getByPlaceholder('e.g. Johnny Silverhand').fill('Body Runner');

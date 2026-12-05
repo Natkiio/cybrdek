@@ -18,11 +18,13 @@ it('a deck edit during an in-flight save keeps a fresh revision and cannot be ma
  expect((next!.data.extra.gear as any[])[0].cyberdeck.programs).toHaveLength(1);
  expect(await applyRemote('runner',{ id: 'pc', data: first!.data, updated_at: 2000, deleted_at: null },first!.data,sent.rev,()=>true)).toBe(false);
 });
-it('deck data follows existing ownership and superseded sync guards, while signed-out decks stay device-only', async () => {
+it('deck data follows existing ownership and superseded sync guards, while an older device-only deck stays device-only', async () => {
  const c = sheet(); await saveCharacter(c); const [row] = await syncRows('runner');
  expect(await applyRemote('runner',{ id: 'pc', data: c, updated_at: 2000, deleted_at: null },c,row.rev,()=>false)).toBe(false);
  fake.user = 'other'; expect(await getCharacter('pc')).toBeUndefined();
- fake.user = undefined; const local = { ...sheet(), id: 'local' }; await saveCharacter(local);
+ const local = { ...sheet(), id: 'local' }; fake.user = undefined;
+ const db = await new Dexie('cybrdek').open(); await db.table('characters').put({ ...local, updatedAt: 1 }); db.close(); // made before #140
+ await saveCharacter(local); // an edit signed out
  expect((await getCharacter('local'))!.extra.gear).toEqual(local.extra.gear);
  expect(await syncRows('other')).toEqual([]);
 });
