@@ -17,6 +17,7 @@
 		{ href: '/', label: 'HOME' },
 		{ href: '/campaigns', label: 'CAMPAIGNS' },
 		{ href: '/characters', label: 'CHARACTERS' },
+		{ href: '/journal', label: 'JOURNAL' },
 		{ href: '/dice', label: 'DICE' },
 		{ href: '/combat', label: 'COMBAT' },
 		{ href: '/net', label: 'NET' },
