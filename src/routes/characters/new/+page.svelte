@@ -25,6 +25,7 @@
 	import { randomCharacter } from '#lib/rulesets/red/random-character.ts';
 	import { defaultPicks, kitHumanityLoss, NETRUNNER_KIT, netrunnerKitCyberware, programName } from '#lib/rulesets/red/starter-kits.ts';
 	import { saveCharacter } from '#lib/storage/characters.ts';
+	import { gm } from '#lib/supabase/gm.svelte.ts';
 
 	const ruleset = red;
 	const steps = ['HANDLE', 'ROLE', 'STATS', 'SKILLS', 'REVIEW'] as const;
@@ -114,6 +115,18 @@
 </svelte:head>
 
 <h1>NEW CHARACTER</h1>
+<!-- Characters are kept in an account, never on one device only (#140). -->
+{#if !gm.session}
+	<p class="dim cursor">CHECKING…</p>
+{:else if !gm.userId}
+	<Panel title="SIGN IN FIRST">
+		<p>Characters are saved to your account, so they're on every device and never lost with a phone.</p>
+		<div class="nav sign-in">
+			<a class="button" href="/account">SIGN IN</a>
+			<a class="button" href="/account?new">MAKE AN ACCOUNT</a>
+		</div>
+	</Panel>
+{:else}
 <p class="dim">Complete Package method · {ruleset.name}</p>
 
 <ol class="steps">
@@ -304,6 +317,7 @@
 		</button>
 	{/if}
 </div>
+{/if}
 
 <style>
 	.dim {
@@ -606,6 +620,11 @@
 		justify-content: space-between;
 		gap: 0.75rem;
 		margin-top: 1.25rem;
+	}
+
+	.nav.sign-in {
+		justify-content: flex-start;
+		flex-wrap: wrap;
 	}
 
 	.nav button,

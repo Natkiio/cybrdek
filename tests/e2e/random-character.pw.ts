@@ -1,8 +1,9 @@
 import { test, expect } from '@playwright/test';
+import { signedIn } from './signed-in.ts';
 
 // #139: the STATS step can spend all 62 points at random, and the steppers still work after.
 test('allocating STATs randomly spends every point and can be tweaked', async ({ page }) => {
-	await page.context().route(/supabase\.co/, (route) => route.abort());
+	await signedIn(page.context());
 	await page.goto('/characters/new');
 	await page.getByPlaceholder('e.g. Johnny Silverhand').fill('Dice Kid');
 	await page.getByRole('button', { name: 'NEXT →' }).click();
@@ -25,7 +26,7 @@ test('allocating STATs randomly spends every point and can be tweaked', async ({
 
 // #138: one tap fills every step and lands on REVIEW; nothing saves until CREATE CHARACTER.
 test('a random character lands on REVIEW, rerolls, and saves', async ({ page }) => {
-	await page.context().route(/supabase\.co/, (route) => route.abort());
+	await signedIn(page.context());
 	await page.goto('/characters/new');
 	await page.getByRole('button', { name: 'RANDOM CHARACTER' }).click();
 
