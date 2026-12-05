@@ -141,6 +141,7 @@
 {#if combat.error}<p class="error" role="alert">{combat.error}</p>{/if}
 <button
 	type="button"
+	class="refresh"
 	disabled={combat.busy}
 	onclick={async () => {
 		await session.refresh();
@@ -302,6 +303,11 @@
 {#if !(consoleOpen && wide)}<RollLog />{/if}
 
 <style>
+	.refresh {
+		display: block;
+		margin-bottom: 1.5rem;
+	}
+
 	fieldset {
 		border: 0;
 		padding: 0;
