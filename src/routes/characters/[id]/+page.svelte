@@ -16,6 +16,8 @@
 	import { injuriesOf, injuryModifiers } from '#lib/rulesets/red/injuries.ts';
 	import HpTracker from '#lib/components/sheet/HpTracker.svelte';
 	import ImprovementPanel from '#lib/components/sheet/ImprovementPanel.svelte';
+	import UpkeepPanel from '#lib/components/sheet/UpkeepPanel.svelte';
+	import { ebOf, localToday, upkeepOf } from '#lib/rulesets/red/upkeep.ts';
 	import { roll, rollDie, skillCheck, type RollResult } from '#lib/engine/dice.ts';
 	import { rollExpression } from '#lib/engine/notation.ts';
 	import type { Character } from '#lib/engine/types.ts';
@@ -537,6 +539,12 @@
 					roleAbility={role?.ability}
 					{roleRank}
 					onchange={improve}
+				/>
+				<UpkeepPanel
+					eb={ebOf(character.extra)}
+					upkeep={upkeepOf(character.extra)}
+					today={localToday()}
+					onchange={(change) => update(change)}
 				/>
 				{#if inAccount && character}<CharacterHistory id={character.id} onrestore={restore} />{/if}
 				{#if !wide}<RollLog characterId={character.id} />{/if}

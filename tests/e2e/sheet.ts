@@ -14,6 +14,7 @@ const SECTION_OF: Record<string, string[]> = {
 	'CYBERWARE & HUMANITY': ['KIT'],
 	GEAR: ['KIT'],
 	'IMPROVEMENT POINTS': ['FILE'],
+	'MONEY & RENT': ['FILE'],
 	'PAST VERSIONS': ['FILE'],
 	'ROLL LOG': ['FILE']
 };
