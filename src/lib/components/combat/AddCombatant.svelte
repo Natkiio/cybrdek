@@ -2,6 +2,9 @@
 	import Panel from '#lib/components/Panel.svelte';
 	import type { Character } from '#lib/engine/types.ts';
 	import type { NpcInput } from '#lib/combat/encounter.ts';
+	import { gm } from '#lib/supabase/gm.svelte.ts';
+	import { listNpcs } from '#lib/npcs/api.ts';
+	import { combatInput, type NpcSheet } from '#lib/npcs/logic.ts';
 
 	let {
 		characters,
@@ -21,6 +24,24 @@
 	let spHead = $state<number | null>(0);
 	let spBody = $state<number | null>(0);
 	let count = $state<number | null>(1);
+	let saved = $state<NpcSheet[]>([]);
+	let selectedNpc = $state('');
+	let savedCount = $state<number | null>(1);
+	let savedError = $state('');
+	$effect(() => {
+		const user = gm.userId;
+		const allowed = gm.isGm;
+		saved = [];
+		if (!user || !allowed) return;
+		let stale = false;
+		void listNpcs(user).then((found) => { if (!stale) saved = found; })
+			.catch(() => { if (!stale) savedError = 'Could not load saved NPCs.'; });
+		return () => { stale = true; };
+	});
+	function addSaved() {
+		const sheet = saved.find((npc) => npc.id === selectedNpc);
+		if (sheet && whole(savedCount, 1, 20)) onaddnpc(combatInput(sheet), savedCount!);
+	}
 
 	const whole = (n: number | null, min: number, max: number) =>
 		n !== null && Number.isInteger(n) && n >= min && n <= max;
@@ -40,6 +61,17 @@
 </script>
 
 <Panel title="ADD TO THE FIGHT">
+	{#if gm.userId && gm.isGm}
+		<div class="saved">
+			<h3>FROM MY NPCS</h3>
+			{#if savedError}<p role="alert">{savedError}</p>{/if}
+			{#if saved.length}
+				<label class="wide"><span>SAVED NPC</span><select bind:value={selectedNpc}><option value="">CHOOSE NPC</option>{#each saved as npc (npc.id)}<option value={npc.id}>{npc.name}</option>{/each}</select></label>
+				<label><span>HOW MANY</span><input type="number" min="1" max="20" bind:value={savedCount} /></label>
+				<button type="button" onclick={addSaved} disabled={!selectedNpc || !whole(savedCount, 1, 20)}>ADD SAVED NPC</button>
+			{:else}<p>No saved NPCs yet. <a href="/npcs">Create a quick sheet</a></p>{/if}
+		</div>
+	{/if}
 	{#if available.length}
 		<div class="pcs">
 			{#each available as c (c.id)}
@@ -59,6 +91,9 @@
 </Panel>
 
 <style>
+	.saved { display: grid; gap: .5rem; margin-bottom: 1rem; min-width: 0; }
+	.saved h3 { margin: 0; }
+	.saved select { min-width: 0; width: 100%; min-height: 44px; }
 	.pcs {
 		display: flex;
 		flex-wrap: wrap;

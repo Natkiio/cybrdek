@@ -19,6 +19,7 @@
 		{ href: '/campaigns', label: 'CAMPAIGNS' },
 		{ href: '/characters', label: 'CHARACTERS' },
 		{ href: '/journal', label: 'JOURNAL' },
+		{ href: '/npcs', label: 'MY NPCS' },
 		{ href: '/messages', label: 'MESSAGES' },
 		{ href: '/dice', label: 'DICE' },
 		{ href: '/combat', label: 'COMBAT' },
