@@ -14,12 +14,13 @@
 
 	let { children }: LayoutProps = $props();
 
-	const nav = [
+	// GM-only links show once the database says this user runs a campaign.
+	const allNav: { href: string; label: string; gmOnly?: boolean }[] = [
 		{ href: '/', label: 'HOME' },
 		{ href: '/campaigns', label: 'CAMPAIGNS' },
 		{ href: '/characters', label: 'CHARACTERS' },
 		{ href: '/journal', label: 'JOURNAL' },
-		{ href: '/npcs', label: 'MY NPCS' },
+		{ href: '/npcs', label: 'MY NPCS', gmOnly: true },
 		{ href: '/messages', label: 'MESSAGES' },
 		{ href: '/dice', label: 'DICE' },
 		{ href: '/combat', label: 'COMBAT' },
@@ -28,9 +29,10 @@
 		{ href: '/lore', label: 'LORE' },
 		{ href: '/rules', label: 'RULES' }
 	];
+	const nav = $derived(allNav.filter((item) => !item.gmOnly || gm.isGm));
 
 	const isHere = (href: string) => (href === '/' ? page.url.pathname === '/' : page.url.pathname.startsWith(href));
-	const here = $derived(nav.find((item) => isHere(item.href))?.label ?? (page.url.pathname === '/account' ? 'ACCOUNT' : ''));
+	const here = $derived(allNav.find((item) => isHere(item.href))?.label ?? (page.url.pathname === '/account' ? 'ACCOUNT' : ''));
 
 	// Who's signed in, as the account square shows it (the screen-reader name keeps the old words).
 	const accountName = $derived(gm.isGm ? 'GM MODE' : gm.email ? 'SIGNED IN' : 'SIGN IN');

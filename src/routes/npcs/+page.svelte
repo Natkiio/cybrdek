@@ -82,7 +82,7 @@
 </script>
 
 <svelte:head><title>MY NPCS // CYBRDEK</title></svelte:head>
-<main class="npcs">
+<div class="npcs">
 	<h1>MY NPCS</h1>
 	{#if !gm.session || !gm.ready}<p>CHECKING SESSION…</p>
 	{:else if !gm.userId}<p>Sign in to keep your NPC sheets with your account.</p><a href="/account">SIGN IN</a>
@@ -124,10 +124,10 @@
 			</section>
 		</div>
 	{/if}
-</main>
+</div>
 
 <style>
-	.npcs { max-width: 70rem; margin: 0 auto; padding: 1rem; min-width: 0; }
+	.npcs { max-width: 70rem; margin: 0 auto; min-width: 0; }
 	.workspace { display: grid; gap: 1rem; margin-top: 1rem; }
 	section { min-width: 0; }
 	.list, .actions { display: flex; flex-wrap: wrap; gap: .5rem; }

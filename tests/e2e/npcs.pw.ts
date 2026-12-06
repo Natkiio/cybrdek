@@ -66,3 +66,17 @@ test('GM manages private NPC sheets and adds a saved sheet to a fight at phone w
 		expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 	} finally { await context.close(); }
 });
+
+test('players who run no campaign get no MY NPCS link', async ({ browser, baseURL }) => {
+	const context = await browser.newContext({ baseURL, viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
+	await signedIn(context); // is_campaign_gm answers false
+	const page = await context.newPage();
+	try {
+		await page.goto('/characters');
+		await expect(page.getByRole('heading', { name: 'CHARACTERS' })).toBeVisible();
+		await expect(page.locator('a[href="/journal"]').first()).toBeAttached();
+		await expect(page.locator('a[href="/npcs"]')).toHaveCount(0);
+		await page.goto('/npcs');
+		await expect(page.getByText('NPC quick sheets are available to the GM.')).toBeVisible();
+	} finally { await context.close(); }
+});
