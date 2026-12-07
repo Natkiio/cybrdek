@@ -2,6 +2,7 @@
 	import { onMount, untrack } from 'svelte';
 	import Panel from '#lib/components/Panel.svelte';
 	import MapDrawer from '#lib/components/map/MapDrawer.svelte';
+	import ShopMenu from '#lib/components/map/ShopMenu.svelte';
 	import MapFinder from '#lib/components/map/MapFinder.svelte';
 	import CityMap, { type MapFocus } from '#lib/components/map/CityMap.svelte';
 	import DistrictEditor from '#lib/components/map/DistrictEditor.svelte';
@@ -66,7 +67,7 @@
 	let tapMode = $state<'none' | 'place' | 'move'>('none');
 	let busy = $state(false);
 	let error = $state('');
-	let drawer = $state<'finder' | 'layers' | 'pin' | 'district' | null>(null);
+	let drawer = $state<'finder' | 'layers' | 'pin' | 'district' | 'shop' | null>(null);
 	let outlines = $state(false);
 	let showPins = $state(true);
 	let mapFocus = $state<MapFocus | null>(null);
@@ -398,6 +399,7 @@
 					{#if selectedPinLore?.summary}<p>{selectedPinLore.summary}</p>{/if}
 					<div class="card-actions">
 						{#if selectedPinLore}<a class="read" href="/lore/{selectedPinLore.slug}">READ LORE →</a>{/if}
+						{#if selectedPin.category === 'shop'}<button type="button" aria-haspopup="dialog" onclick={() => drawer = 'shop'}>[ SHOP ]</button>{/if}
 						{#if gm.isGm}<button type="button" onclick={() => editPin(selectedPin)}>EDIT PIN</button>{/if}
 					</div>
 				</aside>
@@ -446,6 +448,12 @@
 	{#if gm.isGm && draft && currentMap}
 		{#key draftId ?? 'new'}<PinEditor map={currentMap} bind:draft isNew={!draftId} {entries} moving={tapMode === 'move'} {busy} {error}
 			onsave={saveDraft} ondelete={removeDraft} onmove={() => { tapMode = 'move'; drawer = null; }} oncancel={closeDraft} />{/key}
+	{/if}
+</MapDrawer>
+<!-- Night Market (#77): a shop pin's stock opens here, never on a page of its own. -->
+<MapDrawer open={drawer === 'shop' && selectedPin?.category === 'shop'} title={selectedPin?.label ?? 'Shop'} onclose={() => drawer = null}>
+	{#if drawer === 'shop' && selectedPin?.category === 'shop'}
+		{#key selectedPin.id}<ShopMenu pinId={selectedPin.id} campaignId={campaign.id} isGm={gm.isGm} userId={gm.userId} />{/key}
 	{/if}
 </MapDrawer>
 <MapDrawer open={drawer === 'district' && gm.isGm && !!selectedDistrict} title="District details" onclose={() => drawer = null}>

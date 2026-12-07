@@ -7,7 +7,7 @@ const TIMEOUT_MS = 10000;
 export const LEDGER_SHOWN = 30;
 export const POLL_MS = 30000;
 
-export type LedgerAction = 'put_eb' | 'take_eb' | 'put_item' | 'take_item' | 'add_loot' | 'remove_item' | 'correct_eb';
+export type LedgerAction = 'put_eb' | 'take_eb' | 'put_item' | 'take_item' | 'add_loot' | 'remove_item' | 'correct_eb' | 'buy';
 
 export interface StashItem {
 	id: string;
@@ -204,6 +204,7 @@ export function describe(line: LedgerLine): string {
 		case 'take_item': return `TOOK ${line.itemName}`;
 		case 'add_loot': return `ADDED LOOT ${line.itemName}`;
 		case 'remove_item': return `REMOVED ${line.itemName}`;
+		case 'buy': return `BOUGHT ${line.itemName} · ${eb(line.amount)}`;
 		case 'correct_eb': return `CORRECTED eb ${(line.amount ?? 0) >= 0 ? '+' : '−'}${eb(line.amount)}`;
 	}
 }
