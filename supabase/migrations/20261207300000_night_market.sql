@@ -6,26 +6,8 @@
 
 alter table public.map_pins add column shop_open boolean not null default false;
 
--- A stock item must survive the sheet's import checks once it's bought, or the
--- buyer's whole character would stop syncing. Mirrors validArmorState and the
--- cyberdeck rule in src/lib/storage/backup.ts.
-create function public.valid_shop_item(item jsonb) returns boolean
-language sql immutable set search_path = '' as $$
-	select jsonb_typeof(item) = 'object'
-		and octet_length(item::text) <= 20000
-		and not (item ? 'cyberdeck') and not (item ? 'id') and not (item ? 'currentSp')
-		and jsonb_typeof(item -> 'name') = 'string'
-		and char_length(btrim(item ->> 'name')) between 1 and 80
-		and item ->> 'kind' in ('weapon', 'armor', 'item')
-		and (item ->> 'kind' <> 'armor' or (
-			jsonb_typeof(item -> 'sp') = 'number' and (item ->> 'sp') ~ '^\d+$' and (item ->> 'sp')::int between 0 and 30
-			and item ->> 'location' in ('head', 'body', 'both')
-			and (not (item ? 'penalty') or ((item ->> 'penalty') ~ '^-?\d+$' and (item ->> 'penalty')::int between -10 and 0))
-			and (not (item ? 'equipped') or jsonb_typeof(item -> 'equipped') = 'boolean')
-			and (not (item ? 'armorType') or jsonb_typeof(item -> 'armorType') = 'string')))
-		and (item ->> 'kind' <> 'item' or not (item ? 'quantity')
-			or ((item ->> 'quantity') ~ '^\d+$' and (item ->> 'quantity')::int between 0 and 9999));
-$$;
+-- Stock items are checked with valid_gear_item (#76), so a bought item always
+-- passes the sheet's import rules and can't stop the buyer's character syncing.
 
 create table public.shop_stock (
 	id uuid primary key default gen_random_uuid(),
@@ -34,7 +16,7 @@ create table public.shop_stock (
 	name text not null check (char_length(btrim(name)) between 1 and 80),
 	price bigint not null check (price between 0 and 1000000000),
 	quantity integer check (quantity is null or quantity between 0 and 9999), -- null: unlimited
-	item jsonb not null check (public.valid_shop_item(item)),
+	item jsonb not null check (public.valid_gear_item(item)),
 	created_at timestamptz not null default now()
 );
 create index shop_stock_pin on public.shop_stock (pin_id, created_at);
@@ -68,8 +50,8 @@ alter table public.party_ledger drop constraint party_ledger_action_check;
 alter table public.party_ledger add constraint party_ledger_action_check
 	check (action in ('put_eb', 'take_eb', 'put_item', 'take_item', 'add_loot', 'remove_item', 'correct_eb', 'buy'));
 
--- Buy one of a stock line for one of your characters. Returns the character's
--- new cloud timestamp; the device then syncs to bring the sheet down.
+-- Buy one of a stock line for one of your characters. The sheet changes in
+-- the cloud with #76's helpers; the device syncs before and after.
 create function public.buy_from_shop(stock uuid, character_id text, today text default null)
 returns bigint language plpgsql security definer set search_path = '' as $$
 declare
@@ -78,10 +60,6 @@ declare
 	sheet public.characters;
 	who text;
 	cash bigint;
-	gear jsonb;
-	upkeep jsonb;
-	money_log jsonb;
-	bought jsonb;
 	stamp bigint;
 begin
 	if auth.uid() is null then
@@ -105,48 +83,13 @@ begin
 	if line.quantity is not null and line.quantity < 1 then
 		raise exception 'Sold out' using errcode = 'P0004';
 	end if;
-
-	select * into sheet from public.characters c
-	where c.user_id = auth.uid() and c.id = character_id and c.deleted_at is null for update;
-	if sheet.id is null then
-		raise exception 'That character is not in your account' using errcode = '42501';
-	end if;
-	if sheet.campaign_id is distinct from pin.campaign_id then
-		raise exception 'Put that character in this campaign first' using errcode = '42501';
-	end if;
-	if jsonb_typeof(sheet.data -> 'extra') <> 'object' then
-		raise exception 'That sheet cannot be read' using errcode = '22023';
-	end if;
-
-	cash := case when jsonb_typeof(sheet.data #> '{extra,eb}') = 'number' and (sheet.data #>> '{extra,eb}') ~ '^\d+$'
-		then (sheet.data #>> '{extra,eb}')::bigint else 0 end;
+	sheet := public.stash_sheet(pin.campaign_id, character_id);
+	cash := public.sheet_eb(sheet.data);
 	if cash < line.price then
 		raise exception 'Not enough eb' using errcode = 'P0001';
 	end if;
-
-	bought := line.item || jsonb_build_object('id', gen_random_uuid()::text);
-	if bought ->> 'kind' = 'armor' then
-		bought := bought || '{"equipped": false}'::jsonb;
-	end if;
-	gear := case when jsonb_typeof(sheet.data #> '{extra,gear}') = 'array' then sheet.data #> '{extra,gear}' else '[]'::jsonb end
-		|| jsonb_build_array(bought);
-	upkeep := case when jsonb_typeof(sheet.data #> '{extra,upkeep}') = 'object' then sheet.data #> '{extra,upkeep}'
-		else '{"costs": [], "paidUntil": null}'::jsonb end;
-	money_log := (case when jsonb_typeof(upkeep -> 'log') = 'array' then upkeep -> 'log' else '[]'::jsonb end)
-		|| jsonb_build_array(jsonb_build_object(
-			'date', case when today ~ '^\d{4}-\d{2}-\d{2}$' then today else to_char(now(), 'YYYY-MM-DD') end,
-			'amount', -line.price,
-			'note', left('Bought ' || line.name, 40)));
-	-- Keep the newest 20, like the sheet does (MAX_LOG).
-	money_log := coalesce((select jsonb_agg(e.value order by e.ord) from jsonb_array_elements(money_log) with ordinality e(value, ord)
-		where e.ord > jsonb_array_length(money_log) - 20), '[]'::jsonb);
-	stamp := greatest(sheet.updated_at + 1, (extract(epoch from clock_timestamp()) * 1000)::bigint);
-
-	update public.characters c set
-		data = jsonb_set(jsonb_set(jsonb_set(sheet.data, '{extra,eb}', to_jsonb(cash - line.price)),
-			'{extra,gear}', gear), '{extra,upkeep}', jsonb_set(upkeep, '{log}', money_log)),
-		updated_at = stamp
-	where c.user_id = sheet.user_id and c.id = sheet.id;
+	stamp := public.save_sheet_change(sheet, cash - line.price,
+		public.sheet_gear(sheet.data) || jsonb_build_array(public.gear_for_sheet(line.item)), 'Bought ' || line.name, today);
 	update public.shop_stock set quantity = quantity - 1 where id = line.id and quantity is not null;
 	insert into public.party_ledger (campaign_id, actor, actor_name, character_name, action, amount, item_name, note)
 	values (pin.campaign_id, auth.uid(), who, left(sheet.data ->> 'name', 80), 'buy', -line.price, line.name,
@@ -155,8 +98,7 @@ begin
 end;
 $$;
 
-revoke all on function public.valid_shop_item(jsonb), public.is_shop_pin(uuid, uuid),
-	public.buy_from_shop(uuid, text, text) from public, anon, authenticated;
--- valid_shop_item runs inside the stock table's CHECK as the GM, so it needs a grant too.
-grant execute on function public.valid_shop_item(jsonb), public.is_shop_pin(uuid, uuid),
+revoke all on function public.is_shop_pin(uuid, uuid), public.buy_from_shop(uuid, text, text) from public, anon, authenticated;
+-- valid_gear_item runs inside the stock table's CHECK as the GM, so it needs a grant too.
+grant execute on function public.valid_gear_item(jsonb), public.is_shop_pin(uuid, uuid),
 	public.buy_from_shop(uuid, text, text) to authenticated;

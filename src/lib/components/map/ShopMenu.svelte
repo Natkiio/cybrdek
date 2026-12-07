@@ -11,7 +11,7 @@
 	import type { ArmorLocation } from '#lib/rulesets/red/gear.ts';
 	import { ebOf, localToday } from '#lib/rulesets/red/upkeep.ts';
 	import { getCharacter } from '#lib/storage/characters.ts';
-	import { characterSync, syncCharacters } from '#lib/sync/characters.svelte.ts';
+	import { throughCloud } from '#lib/campaigns/stash.ts';
 
 	let { pinId, campaignId, isGm, userId }: { pinId: string; campaignId: string; isGm: boolean; userId: string | null } = $props();
 
@@ -82,12 +82,9 @@
 	function purchase(line: StockLine) {
 		void run(async () => {
 			if (!actingId) return 'Put one of your characters in this campaign first.';
-			// The server changes the sheet in the cloud, so this device's copy must be up there first.
-			await syncCharacters();
-			if (characterSync.pending > 0) return 'Your sheet has changes still uploading. Try again when it says SYNCED.';
-			const result = await buy(line.id, actingId, localToday());
+			// The server changes the sheet in the cloud; throughCloud syncs before and after.
+			const result = await throughCloud(() => buy(line.id, actingId, localToday()));
 			if (!result.ok) return result.error;
-			await syncCharacters(); // bring the new cash and gear down
 			const sheet = await getCharacter(actingId);
 			message = sheet ? `Bought ${line.name}. ${sheet.name} has ${ebOf(sheet.extra).toLocaleString('en')} eb left.` : `Bought ${line.name}.`;
 			return null;
