@@ -19,7 +19,7 @@ create table public.calendar_day_changes (
   campaign_id uuid not null references public.campaigns(id) on delete cascade,
   old_day integer not null,
   new_day integer not null,
-  changed_by uuid not null references auth.users(id),
+  changed_by uuid references auth.users(id) on delete set null,
   changed_at timestamptz not null default now()
 );
 
@@ -66,5 +66,5 @@ begin
   return p_day;
 end;
 $$;
-revoke all on function public.set_game_day(uuid, integer) from public;
+revoke all on function public.set_game_day(uuid, integer) from public, anon, authenticated;
 grant execute on function public.set_game_day(uuid, integer) to authenticated;
