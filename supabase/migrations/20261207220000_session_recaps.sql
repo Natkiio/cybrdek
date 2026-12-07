@@ -40,7 +40,7 @@ end;
 $$;
 create trigger session_recap_check before insert or update on public.session_recaps
 for each row execute function public.check_session_recap();
-revoke all on function public.check_session_recap() from public;
+revoke all on function public.check_session_recap() from public, anon, authenticated;
 
 alter table public.session_recaps enable row level security;
 create policy "GM reads drafts and members read published recaps" on public.session_recaps
@@ -57,5 +57,17 @@ revoke all on public.session_recaps from public, anon, authenticated;
 grant select, delete on public.session_recaps to authenticated;
 grant insert (session_id, body, published_at) on public.session_recaps to authenticated;
 grant update (body, published_at) on public.session_recaps to authenticated;
-revoke all on function public.can_read_session_recap(uuid, timestamptz), public.can_edit_session_recap(uuid) from public;
+revoke all on function public.can_read_session_recap(uuid, timestamptz), public.can_edit_session_recap(uuid) from public, anon, authenticated;
 grant execute on function public.can_read_session_recap(uuid, timestamptz), public.can_edit_session_recap(uuid) to authenticated;
+
+-- #85's scheduler only shows upcoming sessions, but its original DELETE policy
+-- also allowed removing a past one. Keep past timeline rows and their recaps.
+drop policy "Campaign GM cancels sessions" on public.campaign_sessions;
+create policy "Campaign GM cancels future sessions without published recaps" on public.campaign_sessions
+  for delete to authenticated using (
+    (select public.is_campaign_gm(campaign_id)) and starts_at > now()
+    and not exists (
+      select 1 from public.session_recaps r
+      where r.session_id = campaign_sessions.id and r.published_at is not null
+    )
+  );

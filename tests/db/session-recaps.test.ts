@@ -65,3 +65,9 @@ it('rejects publishing early, empty content and client-owned timestamps', async 
   expect((await as(GM, 'update public.session_recaps set body = \'\', published_at = now() where session_id = $1', [past])).error).toBe('22023');
   expect((await as(GM, 'update public.session_recaps set updated_at = now() where session_id = $1', [past])).error).toBe('42501');
 });
+
+it('keeps past sessions and their recaps when cancellation is attempted', async () => {
+  expect((await as(GM, 'delete from public.campaign_sessions where id = $1 returning id', [past])).rows).toEqual([]);
+  expect((await as(GM, 'select body from public.session_recaps where session_id = $1', [past])).rows).toEqual([{ body: 'Draft' }]);
+  expect((await as(GM, 'delete from public.campaign_sessions where id = $1 returning id', [future])).rows).toEqual([{ id: future }]);
+});
