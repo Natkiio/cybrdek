@@ -1,6 +1,7 @@
 // The party stash (#76), server side: reads go through row-level security and
 // every change is one database function, which writes the ledger line too.
 import { supabase } from '#lib/supabase/client.ts';
+import { characterSync, syncCharacters } from '#lib/sync/characters.svelte.ts';
 
 const TIMEOUT_MS = 10000;
 export const LEDGER_SHOWN = 30;
@@ -38,6 +39,7 @@ type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 export function stashError(error: { code?: string; message?: string } | null): string {
 	switch (error?.code) {
 		case 'P0001': return 'The stash does not have that much eb.';
+		case 'P0005': return 'Not enough eb on that sheet.';
 		case 'P0002': return 'Someone already took that item.';
 		case '42501': return error.message?.includes('GM') ? error.message + '.' : 'Only members of this campaign can use its stash.';
 		case '22023': return (error.message ?? 'That was not accepted') + '.';
@@ -80,17 +82,38 @@ async function call<T>(fn: string, args: Record<string, unknown>): Promise<Resul
 	return error ? { ok: false, error: stashError(error) } : { ok: true, value: data as T };
 }
 
-/** + puts eb in, - takes it out. Returns the new total. */
-export const moveEb = (campaignId: string, amount: number, characterName: string, note = '') =>
-	call<number>('stash_move_eb', { campaign: campaignId, amount, character_name: characterName, note });
+export const STILL_UPLOADING = 'Your sheet has changes still uploading. Try again when it says SYNCED.';
 
-/** A sheet item (with a character) or loot (without). */
-export const putItem = (campaignId: string, item: object, characterName: string | null) =>
-	call<string>('stash_put_item', { campaign: campaignId, item, character_name: characterName });
+/**
+ * A move that changes a sheet in the cloud (#76, #77). The device's edits go
+ * up first, so none are lost, and the result comes down after, whatever the
+ * reply was: a lost reply is put right by the sync, not by hand.
+ */
+export async function throughCloud<T>(work: () => Promise<Result<T>>): Promise<Result<T>> {
+	await syncCharacters();
+	if (characterSync.pending > 0) return { ok: false, error: STILL_UPLOADING };
+	try {
+		return await work();
+	} finally {
+		await syncCharacters();
+	}
+}
 
-/** Returns the item as it was stored. */
-export const takeItem = (campaignId: string, stashItemId: string, characterName: string) =>
-	call<unknown>('stash_take_item', { campaign: campaignId, stash_item: stashItemId, character_name: characterName });
+/** + puts eb in from the sheet, - takes it onto the sheet. Returns the stash's new total. */
+export const moveEb = (campaignId: string, characterId: string, amount: number, note: string, today: string) =>
+	call<number>('stash_move_eb', { campaign: campaignId, character_id: characterId, amount, note, today });
+
+/** Moves one item, by its gear id, from the sheet into the stash. */
+export const putItem = (campaignId: string, characterId: string, gearId: string) =>
+	call<string>('stash_put_item', { campaign: campaignId, character_id: characterId, gear_id: gearId });
+
+/** Loot found in play: a plain named item, from no sheet. */
+export const addLoot = (campaignId: string, name: string, quantity: number) =>
+	call<string>('stash_add_loot', { campaign: campaignId, item_name: name, quantity });
+
+/** Moves a stash item onto the sheet. */
+export const takeItem = (campaignId: string, characterId: string, stashItemId: string) =>
+	call<null>('stash_take_item', { campaign: campaignId, character_id: characterId, stash_item: stashItemId });
 
 export const removeItem = (campaignId: string, stashItemId: string, note: string) =>
 	call<null>('stash_remove_item', { campaign: campaignId, stash_item: stashItemId, note });

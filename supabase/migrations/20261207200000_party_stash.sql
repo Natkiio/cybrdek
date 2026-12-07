@@ -15,7 +15,7 @@ create table public.party_stash_items (
 	id uuid primary key default gen_random_uuid(),
 	campaign_id uuid not null references public.campaigns (id) on delete cascade,
 	name text not null check (char_length(btrim(name)) between 1 and 80),
-	item jsonb not null check (jsonb_typeof(item) = 'object' and octet_length(item::text) <= 20000),
+	item jsonb not null,
 	added_by uuid references auth.users (id) on delete set null,
 	added_at timestamptz not null default now()
 );
@@ -49,6 +49,10 @@ create policy "Members read the ledger" on public.party_ledger for select
 revoke all on public.party_stash, public.party_stash_items, public.party_ledger from public, anon, authenticated;
 grant select on public.party_stash, public.party_stash_items, public.party_ledger to authenticated;
 
+-- ---- sheet helpers, shared with the Night Market (#77) ----------------------
+-- A move changes the character in the cloud in the same transaction as the
+-- stash, so the two can never disagree. The device syncs before and after.
+
 -- Who is acting, as the table knows them. Raises unless they're a member.
 create function public.stash_actor(campaign uuid) returns text
 language plpgsql stable security definer set search_path = '' as $$
@@ -72,15 +76,119 @@ language sql immutable set search_path = '' as $$
 	select nullif(left(btrim(coalesce(value, '')), max), '');
 $$;
 
--- Put eb in (amount > 0) or take it out (amount < 0). Returns the new total.
-create function public.stash_move_eb(campaign uuid, amount bigint, character_name text, note text default '')
+-- An item a sheet will accept, stored without its id (each sheet gives its own).
+-- Mirrors validArmorState and the cyberdeck rule in src/lib/storage/backup.ts,
+-- so a stored item can never stop a character from syncing.
+create function public.valid_gear_item(item jsonb) returns boolean
+language sql immutable set search_path = '' as $$
+	select coalesce(jsonb_typeof(item) = 'object'
+		and octet_length(item::text) <= 20000
+		and not (item ? 'cyberdeck') and not (item ? 'id') and not (item ? 'currentSp')
+		and jsonb_typeof(item -> 'name') = 'string'
+		and char_length(btrim(item ->> 'name')) between 1 and 80
+		and item ->> 'kind' in ('weapon', 'armor', 'item')
+		and (not (item ? 'notes') or jsonb_typeof(item -> 'notes') = 'string')
+		and (item ->> 'kind' <> 'armor' or (
+			jsonb_typeof(item -> 'sp') = 'number' and (item ->> 'sp') ~ '^\d+$' and (item ->> 'sp')::int between 0 and 30
+			and item ->> 'location' in ('head', 'body', 'both')
+			and (not (item ? 'penalty') or ((item ->> 'penalty') ~ '^-?\d+$' and (item ->> 'penalty')::int between -10 and 0))
+			and (not (item ? 'equipped') or jsonb_typeof(item -> 'equipped') = 'boolean')
+			and (not (item ? 'armorType') or jsonb_typeof(item -> 'armorType') = 'string')))
+		and (item ->> 'kind' <> 'item' or not (item ? 'quantity')
+			or ((item ->> 'quantity') ~ '^\d+$' and (item ->> 'quantity')::int between 0 and 9999)), false);
+$$;
+
+alter table public.party_stash_items add constraint party_stash_items_item_check check (public.valid_gear_item(item));
+
+-- The caller's own character in this campaign, locked for the move.
+create function public.stash_sheet(campaign uuid, character_id text) returns public.characters
+language plpgsql security definer set search_path = '' as $$
+declare
+	sheet public.characters;
+begin
+	select * into sheet from public.characters c
+	where c.user_id = auth.uid() and c.id = character_id and c.deleted_at is null for update;
+	if sheet.id is null then
+		raise exception 'That character is not in your account' using errcode = '42501';
+	end if;
+	if sheet.campaign_id is distinct from campaign then
+		raise exception 'Put that character in this campaign first' using errcode = '42501';
+	end if;
+	if jsonb_typeof(sheet.data -> 'extra') is distinct from 'object' then
+		raise exception 'That sheet cannot be read' using errcode = '22023';
+	end if;
+	return sheet;
+end;
+$$;
+
+create function public.sheet_eb(data jsonb) returns bigint
+language sql immutable set search_path = '' as $$
+	select case when jsonb_typeof(data #> '{extra,eb}') = 'number' and (data #>> '{extra,eb}') ~ '^\d+$'
+		then (data #>> '{extra,eb}')::bigint else 0 end;
+$$;
+
+create function public.sheet_gear(data jsonb) returns jsonb
+language sql immutable set search_path = '' as $$
+	select case when jsonb_typeof(data #> '{extra,gear}') = 'array' then data #> '{extra,gear}' else '[]'::jsonb end;
+$$;
+
+-- Write a changed sheet: new cash and gear, plus a money-log line when cash
+-- moved (newest 20 kept, like the sheet). Returns the new cloud timestamp,
+-- always later than the last one so every device takes it.
+create function public.save_sheet_change(sheet public.characters, eb bigint, gear jsonb, note text, today text)
+returns bigint language plpgsql security definer set search_path = '' as $$
+declare
+	cash bigint := public.sheet_eb(sheet.data);
+	upkeep jsonb;
+	money_log jsonb;
+	stamp bigint := greatest(sheet.updated_at + 1, (extract(epoch from clock_timestamp()) * 1000)::bigint);
+	next_data jsonb := jsonb_set(jsonb_set(sheet.data, '{extra,eb}', to_jsonb(eb)), '{extra,gear}', gear);
+begin
+	if eb <> cash then
+		upkeep := case when jsonb_typeof(sheet.data #> '{extra,upkeep}') = 'object' then sheet.data #> '{extra,upkeep}'
+			else '{"costs": [], "paidUntil": null}'::jsonb end;
+		money_log := (case when jsonb_typeof(upkeep -> 'log') = 'array' then upkeep -> 'log' else '[]'::jsonb end)
+			|| jsonb_build_array(jsonb_build_object(
+				'date', case when today ~ '^\d{4}-\d{2}-\d{2}$' then today else to_char(now(), 'YYYY-MM-DD') end,
+				'amount', eb - cash,
+				'note', left(note, 40)));
+		money_log := coalesce((select jsonb_agg(e.value order by e.ord) from jsonb_array_elements(money_log) with ordinality e(value, ord)
+			where e.ord > jsonb_array_length(money_log) - 20), '[]'::jsonb);
+		next_data := jsonb_set(next_data, '{extra,upkeep}', jsonb_set(upkeep, '{log}', money_log));
+	end if;
+	update public.characters c set data = next_data, updated_at = stamp
+	where c.user_id = sheet.user_id and c.id = sheet.id;
+	return stamp;
+end;
+$$;
+
+-- An item as it lands on a sheet: its own id, and armor unworn so SP doesn't change by itself.
+create function public.gear_for_sheet(item jsonb) returns jsonb
+language sql volatile set search_path = '' as $$
+	select item || jsonb_build_object('id', gen_random_uuid()::text)
+		|| case when item ->> 'kind' = 'armor' then '{"equipped": false}'::jsonb else '{}'::jsonb end;
+$$;
+
+-- ---- moves -------------------------------------------------------------------
+
+-- Put eb in from a sheet (amount > 0) or take it onto a sheet (amount < 0).
+-- Returns the stash's new total.
+create function public.stash_move_eb(campaign uuid, character_id text, amount bigint, note text default '', today text default null)
 returns bigint language plpgsql security definer set search_path = '' as $$
 declare
 	who text := public.stash_actor(campaign);
+	sheet public.characters := public.stash_sheet(campaign, character_id);
+	cash bigint := public.sheet_eb(sheet.data);
 	total bigint;
 begin
 	if amount is null or amount = 0 or abs(amount) > 1000000000 then
 		raise exception 'Enter a whole amount of eb' using errcode = '22023';
+	end if;
+	if cash - amount < 0 then
+		raise exception 'Not enough eb on that sheet' using errcode = 'P0005';
+	end if;
+	if cash - amount > 1000000000 then
+		raise exception 'That is more eb than a sheet can hold' using errcode = '22023';
 	end if;
 	insert into public.party_stash (campaign_id) values (campaign) on conflict do nothing;
 	update public.party_stash set eb = eb + amount, updated_at = now()
@@ -89,51 +197,83 @@ begin
 	if total is null then
 		raise exception 'The stash does not have that much eb' using errcode = 'P0001';
 	end if;
+	perform public.save_sheet_change(sheet, cash - amount, public.sheet_gear(sheet.data),
+		case when amount > 0 then 'To party stash' else 'From party stash' end, today);
 	insert into public.party_ledger (campaign_id, actor, actor_name, character_name, action, amount, note)
-	values (campaign, auth.uid(), who, public.stash_clean(character_name, 80),
+	values (campaign, auth.uid(), who, left(sheet.data ->> 'name', 80),
 		case when amount > 0 then 'put_eb' else 'take_eb' end, amount, coalesce(public.stash_clean(note, 120), ''));
 	return total;
 end;
 $$;
 
--- Put a sheet item in, or (no character) add loot. Returns the new item's id.
-create function public.stash_put_item(campaign uuid, item jsonb, character_name text default null)
+-- Move one item from a sheet (by its gear id) into the stash.
+create function public.stash_put_item(campaign uuid, character_id text, gear_id text)
 returns uuid language plpgsql security definer set search_path = '' as $$
 declare
 	who text := public.stash_actor(campaign);
-	label text;
+	sheet public.characters := public.stash_sheet(campaign, character_id);
+	gear jsonb := public.sheet_gear(sheet.data);
+	item jsonb;
 	made uuid;
 begin
-	if item is null or jsonb_typeof(item) <> 'object' or jsonb_typeof(item -> 'name') is distinct from 'string' then
-		raise exception 'That is not an item' using errcode = '22023';
+	select g.value into item from jsonb_array_elements(gear) g where g.value ->> 'id' = gear_id limit 1;
+	if item is null then
+		raise exception 'That item is no longer on the sheet' using errcode = 'P0002';
 	end if;
-	label := public.stash_clean(item ->> 'name', 80);
-	if label is null then
-		raise exception 'Give the item a name' using errcode = '22023';
+	item := item - 'id';
+	if not public.valid_gear_item(item) then
+		raise exception 'That item cannot go in the stash' using errcode = '22023';
 	end if;
 	insert into public.party_stash_items (campaign_id, name, item, added_by)
-	values (campaign, label, item, auth.uid()) returning id into made;
+	values (campaign, btrim(item ->> 'name'), item, auth.uid()) returning id into made;
+	perform public.save_sheet_change(sheet, public.sheet_eb(sheet.data),
+		coalesce((select jsonb_agg(g.value order by g.ord) from jsonb_array_elements(gear) with ordinality g(value, ord)
+			where g.value ->> 'id' is distinct from gear_id), '[]'::jsonb), '', null);
 	insert into public.party_ledger (campaign_id, actor, actor_name, character_name, action, item_name)
-	values (campaign, auth.uid(), who, public.stash_clean(character_name, 80),
-		case when public.stash_clean(character_name, 80) is null then 'add_loot' else 'put_item' end, label);
+	values (campaign, auth.uid(), who, left(sheet.data ->> 'name', 80), 'put_item', btrim(item ->> 'name'));
 	return made;
 end;
 $$;
 
--- Take an item out. Only one person can take it: the second gets P0002.
-create function public.stash_take_item(campaign uuid, stash_item uuid, character_name text)
-returns jsonb language plpgsql security definer set search_path = '' as $$
+-- Loot found in play: a plain named item, built here, from no sheet.
+create function public.stash_add_loot(campaign uuid, item_name text, quantity integer default 1)
+returns uuid language plpgsql security definer set search_path = '' as $$
 declare
 	who text := public.stash_actor(campaign);
+	label text := public.stash_clean(item_name, 80);
+	made uuid;
+begin
+	if label is null then
+		raise exception 'Give the item a name' using errcode = '22023';
+	end if;
+	if quantity is null or quantity < 1 or quantity > 9999 then
+		raise exception 'Quantity is a whole number from 1 to 9999' using errcode = '22023';
+	end if;
+	insert into public.party_stash_items (campaign_id, name, item, added_by)
+	values (campaign, label, jsonb_build_object('kind', 'item', 'name', label, 'quantity', quantity), auth.uid())
+	returning id into made;
+	insert into public.party_ledger (campaign_id, actor, actor_name, action, item_name)
+	values (campaign, auth.uid(), who, 'add_loot', label);
+	return made;
+end;
+$$;
+
+-- Take an item onto a sheet. Only one person can take it: the second gets P0002.
+create function public.stash_take_item(campaign uuid, character_id text, stash_item uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+	who text := public.stash_actor(campaign);
+	sheet public.characters := public.stash_sheet(campaign, character_id);
 	taken public.party_stash_items;
 begin
 	delete from public.party_stash_items where id = stash_item and campaign_id = campaign returning * into taken;
 	if taken.id is null then
 		raise exception 'Someone already took that item' using errcode = 'P0002';
 	end if;
+	perform public.save_sheet_change(sheet, public.sheet_eb(sheet.data),
+		public.sheet_gear(sheet.data) || jsonb_build_array(public.gear_for_sheet(taken.item)), '', null);
 	insert into public.party_ledger (campaign_id, actor, actor_name, character_name, action, item_name)
-	values (campaign, auth.uid(), who, public.stash_clean(character_name, 80), 'take_item', taken.name);
-	return taken.item;
+	values (campaign, auth.uid(), who, left(sheet.data ->> 'name', 80), 'take_item', taken.name);
 end;
 $$;
 
@@ -181,13 +321,18 @@ begin
 end;
 $$;
 
-revoke all on function public.stash_actor(uuid), public.stash_clean(text, integer),
-	public.stash_move_eb(uuid, bigint, text, text), public.stash_put_item(uuid, jsonb, text),
-	public.stash_take_item(uuid, uuid, text), public.stash_remove_item(uuid, uuid, text),
-	public.stash_correct_eb(uuid, bigint, text) from public, anon, authenticated;
-grant execute on function public.stash_move_eb(uuid, bigint, text, text), public.stash_put_item(uuid, jsonb, text),
-	public.stash_take_item(uuid, uuid, text), public.stash_remove_item(uuid, uuid, text),
-	public.stash_correct_eb(uuid, bigint, text) to authenticated;
+-- Helpers are for these functions only; nobody calls them through the API.
+revoke all on function public.stash_actor(uuid), public.stash_clean(text, integer), public.valid_gear_item(jsonb),
+	public.stash_sheet(uuid, text), public.sheet_eb(jsonb), public.sheet_gear(jsonb),
+	public.save_sheet_change(public.characters, bigint, jsonb, text, text), public.gear_for_sheet(jsonb),
+	public.stash_move_eb(uuid, text, bigint, text, text), public.stash_put_item(uuid, text, text),
+	public.stash_add_loot(uuid, text, integer), public.stash_take_item(uuid, text, uuid),
+	public.stash_remove_item(uuid, uuid, text), public.stash_correct_eb(uuid, bigint, text)
+from public, anon, authenticated;
+grant execute on function public.stash_move_eb(uuid, text, bigint, text, text), public.stash_put_item(uuid, text, text),
+	public.stash_add_loot(uuid, text, integer), public.stash_take_item(uuid, text, uuid),
+	public.stash_remove_item(uuid, uuid, text), public.stash_correct_eb(uuid, bigint, text)
+to authenticated;
 
 -- Every move writes a ledger line, so one Realtime table is enough to tell the
 -- page to refetch (through RLS, like every other live table).

@@ -17,39 +17,62 @@ const rook = {
 	}
 };
 
-async function fakeStash(page: Page) {
-	const stash = { eb: 200, items: [] as { id: string; name: string; item: unknown; added_at: string }[], ledger: [] as Record<string, unknown>[] };
+async function fakeStash(page: Page, loseReplies = false) {
+	const stash = { eb: 200, items: [] as { id: string; name: string; item: Record<string, unknown>; added_at: string }[], ledger: [] as Record<string, unknown>[] };
+	// The account's copy of Rook in the cloud, which the stash functions change.
+	const cloud = { data: structuredClone(rook) as typeof rook & { extra: Record<string, unknown> }, updated_at: 1000 };
+	const changed = (extra: Record<string, unknown>) => {
+		cloud.data = { ...cloud.data, extra: { ...cloud.data.extra, ...extra } };
+		cloud.updated_at = Date.now() + 60_000;
+	};
 	const log = (action: string, extra: Record<string, unknown>) => stash.ledger.unshift({
 		id: stash.ledger.length + 1, actor_name: 'Kai', character_name: 'Rook', action, amount: null, item_name: null, note: '',
 		created_at: new Date().toISOString(), ...extra
 	});
 	const json = (route: Route, value: unknown, status = 200) =>
 		route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(value) });
-	await page.context().route(/supabase\.co\/rest\/v1\/(party_|campaign_members|characters|rpc\/stash_)/, (route) => {
+	await page.context().route(/supabase\.co\/rest\/v1\/(party_|campaign_members|characters|rpc\/(stash_|my_characters|save_character))/, (route) => {
 		const url = new URL(route.request().url());
 		const body = JSON.parse(route.request().postData() ?? '{}');
+		const gear = (cloud.data.extra.gear ?? []) as { id: string; name: string }[];
 		if (url.pathname.endsWith('/campaign_members')) return json(route, { role: 'player' });
-		if (url.pathname.endsWith('/characters')) return json(route, [{ id: 'rook', data: rook, campaign_id: campaignId }]);
+		if (url.pathname.endsWith('/characters')) return json(route, [{ id: 'rook', data: cloud.data, campaign_id: campaignId }]);
+		if (url.pathname.endsWith('/my_characters')) return json(route, [{ id: 'rook', data: cloud.data, updated_at: cloud.updated_at, deleted_at: null }]);
+		if (url.pathname.endsWith('/save_character')) {
+			cloud.data = body.character_data;
+			cloud.updated_at = body.saved_at;
+			return json(route, body.saved_at);
+		}
 		if (url.pathname.endsWith('/party_stash')) return json(route, { eb: stash.eb });
 		if (url.pathname.endsWith('/party_stash_items')) return json(route, stash.items);
 		if (url.pathname.endsWith('/party_ledger')) return json(route, stash.ledger);
 		if (url.pathname.endsWith('/stash_move_eb')) {
 			if (stash.eb + body.amount < 0) return json(route, { code: 'P0001', message: 'not enough' }, 400);
 			stash.eb += body.amount;
+			changed({ eb: (cloud.data.extra.eb as number) - body.amount });
 			log(body.amount > 0 ? 'put_eb' : 'take_eb', { amount: body.amount, note: body.note });
-			return json(route, stash.eb);
+			return loseReplies ? route.abort('connectionreset') : json(route, stash.eb);
 		}
 		if (url.pathname.endsWith('/stash_put_item')) {
-			stash.items.push({ id: `s${stash.items.length + 1}`, name: body.item.name, item: body.item, added_at: new Date().toISOString() });
-			log(body.character_name ? 'put_item' : 'add_loot', { item_name: body.item.name, character_name: body.character_name });
+			const { id: _id, ...item } = gear.find((g) => g.id === body.gear_id)!;
+			stash.items.push({ id: `s${stash.items.length + 1}`, name: item.name, item, added_at: new Date().toISOString() });
+			changed({ gear: gear.filter((g) => g.id !== body.gear_id) });
+			log('put_item', { item_name: item.name });
+			return json(route, stash.items.at(-1)!.id);
+		}
+		if (url.pathname.endsWith('/stash_add_loot')) {
+			stash.items.push({ id: `s${stash.items.length + 1}`, name: body.item_name,
+				item: { kind: 'item', name: body.item_name, quantity: body.quantity }, added_at: new Date().toISOString() });
+			log('add_loot', { item_name: body.item_name, character_name: null });
 			return json(route, stash.items.at(-1)!.id);
 		}
 		if (url.pathname.endsWith('/stash_take_item')) {
 			const found = stash.items.find((i) => i.id === body.stash_item);
 			if (!found) return json(route, { code: 'P0002', message: 'taken' }, 400);
 			stash.items = stash.items.filter((i) => i !== found);
+			changed({ gear: [...gear, { ...found.item, id: 'from-stash' }] });
 			log('take_item', { item_name: found.name });
-			return json(route, found.item);
+			return json(route, null);
 		}
 		return json(route, []);
 	});
@@ -64,7 +87,7 @@ async function seed(page: Page) {
 		db.onerror = () => reject(db.error);
 		db.onsuccess = () => {
 			const tx = db.result.transaction('characters', 'readwrite');
-			tx.objectStore('characters').put({ ...c, updatedAt: Date.now() });
+			tx.objectStore('characters').put({ ...c, updatedAt: 1000, ownerId: 'runner', remoteAt: 1000, rev: 'r1' });
 			tx.oncomplete = () => { db.result.close(); resolve(); };
 		};
 	}), rook);
@@ -109,7 +132,7 @@ test('a player moves eb and an item through the stash on a phone', async ({ page
 	const after = await sheetEb(page);
 	expect(after.eb).toBe(700);
 	expect(after.gear.map((g) => g.name)).toEqual(['Militech Avenger']);
-	expect(after.gear[0].id).not.toBe('g1');
+	expect(after.gear[0].id).toBe('from-stash');
 	expect(stash.items).toEqual([]);
 
 	await page.getByLabel('Amount of eb').fill('9999');
@@ -129,4 +152,19 @@ test('loot can be added without a character', async ({ page }) => {
 	await expect(page.getByRole('status')).toHaveText('Corp ID card added to the stash.');
 	await expect(page.locator('.items')).toContainText('×2');
 	await expect(page.locator('.ledger')).toContainText('ADDED LOOT Corp ID card');
+});
+
+test('a move the server made whose reply was lost still reaches the sheet', async ({ page }) => {
+	await signedIn(page.context());
+	await fakeStash(page, true);
+	await seed(page);
+	await page.goto('/campaigns/stash');
+	await expect(page.getByText('1,000 eb on hand.')).toBeVisible();
+	await page.getByLabel('Amount of eb').fill('300');
+	await page.getByRole('button', { name: 'PUT IN' }).first().click();
+	await expect(page.getByRole('status')).toHaveText('The stash needs a connection. Try again.');
+	// The sync after the move brought the cloud's sheet down anyway: no double spend on retry.
+	await expect(page.getByText('700 eb on hand.')).toBeVisible();
+	expect((await sheetEb(page)).eb).toBe(700);
+	await expect(page.locator('.pot .value')).toHaveText('500');
 });

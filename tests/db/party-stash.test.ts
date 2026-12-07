@@ -24,13 +24,22 @@ async function as(user: string | null, sql: string, params: unknown[] = []) {
 	}
 }
 
-const move = (user: string | null, amount: number, who = 'Rook') =>
-	as(user, 'select public.stash_move_eb($1, $2, $3, $4) as total', [campaign, amount, who, 'job pay']);
-const put = (user: string | null, item: unknown, who: string | null = 'Rook') =>
-	as(user, 'select public.stash_put_item($1, $2::jsonb, $3) as id', [campaign, JSON.stringify(item), who]);
-const take = (user: string | null, id: unknown) =>
-	as(user, 'select public.stash_take_item($1, $2, $3) as item', [campaign, id, 'Rook']);
+const sheet = (id: string, name: string, eb: number, gear: unknown[] = []) => JSON.stringify({ id, name, rulesetId: 'cyberpunk-red',
+	stats: {}, skills: {}, extra: { eb, gear } });
+const gun = { id: 'g1', kind: 'weapon', name: 'Militech Avenger', damage: '3d6', rof: 2, magazine: 8, ammo: 3 };
+const vest = { id: 'a1', kind: 'armor', name: 'Kevlar', sp: 7, location: 'body', equipped: true };
+const move = (user: string | null, amount: number, character = 'rook') =>
+	as(user, `select public.stash_move_eb($1, $2, $3, 'job pay', '2045-03-08') as total`, [campaign, character, amount]);
+const put = (user: string | null, gearId: string, character = 'rook') =>
+	as(user, 'select public.stash_put_item($1, $2, $3) as id', [campaign, character, gearId]);
+const take = (user: string | null, id: unknown, character = 'vex') =>
+	as(user, 'select public.stash_take_item($1, $2, $3)', [campaign, character, id]);
+const loot = (user: string | null, name: string, quantity = 1) =>
+	as(user, 'select public.stash_add_loot($1, $2, $3) as id', [campaign, name, quantity]);
 const ledger = () => as(GM, 'select actor_name, character_name, action, amount, item_name, note from public.party_ledger order by id');
+const extra = async (user: string, id: string) =>
+	(await as(user, 'select data, updated_at from public.characters where id = $1', [id])).rows[0] as
+		{ data: { extra: { eb: number; gear: Record<string, unknown>[]; upkeep?: { log: unknown[] } } }; updated_at: number };
 
 beforeAll(async () => {
 	await db.exec(`
@@ -61,6 +70,11 @@ beforeAll(async () => {
 	await as(PLAYER, `select public.set_campaign_display_name($1, 'Kai')`, [campaign]);
 	await as(OTHER, 'select public.join_campaign($1)', [code]);
 	await as(RIVAL, `select public.create_campaign('Rival')`);
+	await as(PLAYER, `select public.save_character($1::uuid, 'rook', $2::jsonb, 1000::bigint)`, [PLAYER, sheet('rook', 'Rook', 1000, [gun, vest])]);
+	await as(PLAYER, `select public.set_character_campaign('rook', $1)`, [campaign]);
+	await as(OTHER, `select public.save_character($1::uuid, 'vex', $2::jsonb, 1000::bigint)`, [OTHER, sheet('vex', 'Vex', 0)]);
+	await as(OTHER, `select public.set_character_campaign('vex', $1)`, [campaign]);
+	await as(RIVAL, `select public.save_character($1::uuid, 'spy', $2::jsonb, 1000::bigint)`, [RIVAL, sheet('spy', 'Spy', 5000)]);
 });
 afterAll(() => db.close());
 
@@ -69,52 +83,88 @@ it('publishes the ledger to Realtime', async () => {
 		.toEqual([{ tablename: 'party_ledger' }]);
 });
 
-it('moves eb in and out, never below zero, and logs each move', async () => {
-	expect((await move(PLAYER, 500)).rows).toEqual([{ total: 500 }]);
-	expect((await move(OTHER, -200, 'Vex')).rows).toEqual([{ total: 300 }]);
-	expect((await move(PLAYER, -301)).error).toBe('P0001');
-	expect((await move(PLAYER, 0)).error).toBe('22023');
-	expect((await as(OTHER, 'select eb from public.party_stash')).rows).toEqual([{ eb: 300 }]);
+it('moves eb between a sheet and the stash in one step, and logs it on both', async () => {
+	const before = await extra(PLAYER, 'rook');
+	expect((await move(PLAYER, 600)).rows).toEqual([{ total: 600 }]);
+	const after = await extra(PLAYER, 'rook');
+	expect(after.data.extra.eb).toBe(400);
+	expect(Number(after.updated_at)).toBeGreaterThan(Number(before.updated_at));
+	expect(after.data.extra.upkeep?.log).toEqual([{ date: '2045-03-08', amount: -600, note: 'To party stash' }]);
+	expect((await move(OTHER, -200, 'vex')).rows).toEqual([{ total: 400 }]);
+	expect((await extra(OTHER, 'vex')).data.extra.eb).toBe(200);
 	expect((await ledger()).rows).toEqual([
-		{ actor_name: 'Kai', character_name: 'Rook', action: 'put_eb', amount: 500, item_name: null, note: 'job pay' },
+		{ actor_name: 'Kai', character_name: 'Rook', action: 'put_eb', amount: 600, item_name: null, note: 'job pay' },
 		{ actor_name: 'Player', character_name: 'Vex', action: 'take_eb', amount: -200, item_name: null, note: 'job pay' }
 	]);
 });
 
-it('keeps outsiders and signed-out visitors out', async () => {
-	for (const user of [RIVAL, null]) {
-		expect((await move(user, 100)).error).toBe('42501');
-		expect((await put(user, { kind: 'item', name: 'Flare' })).error).toBe('42501');
-	}
-	expect((await as(RIVAL, 'select * from public.party_stash')).rows).toEqual([]);
-	expect((await as(RIVAL, 'select * from public.party_ledger')).rows).toEqual([]);
-	expect((await as(RIVAL, 'select * from public.party_stash_items')).rows).toEqual([]);
+it('refuses moves the stash or the sheet cannot cover, changing neither', async () => {
+	expect((await move(PLAYER, -401)).error).toBe('P0001');
+	expect((await move(PLAYER, 401)).error).toBe('P0005');
+	expect((await move(PLAYER, 0)).error).toBe('22023');
+	expect((await extra(PLAYER, 'rook')).data.extra.eb).toBe(400);
+	expect((await as(OTHER, 'select eb from public.party_stash')).rows).toEqual([{ eb: 400 }]);
 });
 
-it('blocks direct writes; the ledger is append-only for everyone, the GM included', async () => {
+it("only moves the caller's own character, in this campaign", async () => {
+	expect((await move(PLAYER, -10, 'vex')).error).toBe('42501'); // someone else's sheet
+	expect((await move(RIVAL, 100, 'spy')).error).toBe('42501'); // not a member
+	expect((await move(null, 100)).error).toBe('42501');
+	await as(OTHER, `select public.set_character_campaign('vex', null)`);
+	expect((await move(OTHER, -10, 'vex')).error).toBe('42501'); // left the campaign
+	await as(OTHER, `select public.set_character_campaign('vex', $1)`, [campaign]);
+});
+
+it('keeps outsiders out and blocks direct writes; the ledger is append-only, GM included', async () => {
+	expect((await loot(RIVAL, 'Flare')).error).toBe('42501');
+	expect((await as(RIVAL, 'select * from public.party_stash')).rows).toEqual([]);
+	expect((await as(RIVAL, 'select * from public.party_ledger')).rows).toEqual([]);
 	for (const user of [GM, PLAYER]) {
 		expect((await as(user, `update public.party_stash set eb = 999999`)).error).toBe('42501');
 		expect((await as(user, `insert into public.party_stash_items (campaign_id, name, item) values ($1, 'x', '{}')`, [campaign])).error).toBe('42501');
 		expect((await as(user, `delete from public.party_ledger`)).error).toBe('42501');
 		expect((await as(user, `update public.party_ledger set note = 'edited'`)).error).toBe('42501');
 		expect((await as(user, `select public.stash_actor($1)`, [campaign])).error).toBe('42501');
+		expect((await as(user, `select public.stash_sheet($1, 'rook')`, [campaign])).error).toBe('42501');
 	}
 });
 
-it('lets an item be taken once, returning it whole', async () => {
-	const gun = { id: 'g1', kind: 'weapon', name: 'Militech Avenger', damage: '3d6', rof: 2, magazine: 8, ammo: 3 };
-	const id = (await put(PLAYER, gun)).rows[0].id;
-	expect((await as(OTHER, 'select name from public.party_stash_items')).rows).toEqual([{ name: 'Militech Avenger' }]);
-	expect((await take(OTHER, id)).rows).toEqual([{ item: gun }]);
-	expect((await take(PLAYER, id)).error).toBe('P0002');
-	expect((await put(PLAYER, { kind: 'item', name: '  ' })).error).toBe('22023');
-	expect((await put(PLAYER, 'not an object')).error).toBe('22023');
+it('moves an item from one sheet to another through the stash, whole and taken once', async () => {
+	const id = (await put(PLAYER, 'g1')).rows[0].id;
+	expect((await extra(PLAYER, 'rook')).data.extra.gear.map((g) => g.id)).toEqual(['a1']);
+	expect((await put(PLAYER, 'g1')).error).toBe('P0002'); // already gone from the sheet
+	expect((await as(OTHER, 'select name, item from public.party_stash_items')).rows)
+		.toEqual([{ name: 'Militech Avenger', item: { kind: 'weapon', name: 'Militech Avenger', damage: '3d6', rof: 2, magazine: 8, ammo: 3 } }]);
+	expect((await take(OTHER, id)).error).toBeNull();
+	expect((await take(PLAYER, id, 'rook')).error).toBe('P0002');
+	const got = (await extra(OTHER, 'vex')).data.extra.gear;
+	expect(got).toHaveLength(1);
+	expect(got[0]).toMatchObject({ kind: 'weapon', name: 'Militech Avenger', ammo: 3 });
+	expect(got[0].id).not.toBe('g1');
 	const lines = (await ledger()).rows.slice(-2);
-	expect(lines.map((l) => [l.action, l.item_name])).toEqual([['put_item', 'Militech Avenger'], ['take_item', 'Militech Avenger']]);
+	expect(lines.map((l) => [l.character_name, l.action, l.item_name])).toEqual([
+		['Rook', 'put_item', 'Militech Avenger'], ['Vex', 'take_item', 'Militech Avenger']
+	]);
 });
 
-it('logs loot added without a character', async () => {
-	await put(OTHER, { kind: 'item', name: 'Corp ID card', quantity: 2 }, null);
+it('arrives as unworn armor, and refuses items a sheet could not load', async () => {
+	const id = (await put(PLAYER, 'a1')).rows[0].id;
+	await take(OTHER, id);
+	expect((await extra(OTHER, 'vex')).data.extra.gear.at(-1)).toMatchObject({ kind: 'armor', name: 'Kevlar', equipped: false });
+	// A broken item on a sheet can't get into the stash, so it can't be destroyed by a take.
+	await as(PLAYER, `select public.save_character($1::uuid, 'rook', $2::jsonb, 2000000000000::bigint)`,
+		[PLAYER, sheet('rook', 'Rook', 400, [{ id: 'b1', name: 'Broken' }, { id: 'd1', kind: 'item', name: 'Deck', cyberdeck: {} }])]);
+	expect((await put(PLAYER, 'b1')).error).toBe('22023');
+	expect((await put(PLAYER, 'd1')).error).toBe('22023');
+	expect((await extra(PLAYER, 'rook')).data.extra.gear).toHaveLength(2);
+});
+
+it('builds loot on the server, with no character', async () => {
+	expect((await loot(OTHER, '  ')).error).toBe('22023');
+	expect((await loot(OTHER, 'Chip', 0)).error).toBe('22023');
+	await loot(OTHER, 'Corp ID card', 2);
+	expect((await as(OTHER, `select item from public.party_stash_items where name = 'Corp ID card'`)).rows)
+		.toEqual([{ item: { kind: 'item', name: 'Corp ID card', quantity: 2 } }]);
 	expect((await ledger()).rows.at(-1)).toMatchObject({ action: 'add_loot', character_name: null, item_name: 'Corp ID card' });
 });
 
@@ -125,8 +175,7 @@ it('lets only the GM remove items and correct eb, with a reason', async () => {
 	expect((await as(GM, `select public.stash_correct_eb($1, 1000, '  ')`, [campaign])).error).toBe('22023');
 	expect((await as(GM, `select public.stash_correct_eb($1, 1000, 'fence paid out') as total`, [campaign])).rows).toEqual([{ total: 1000 }]);
 	expect((await as(GM, `select public.stash_remove_item($1, $2, 'sold')`, [campaign, id])).error).toBeNull();
-	expect((await as(GM, 'select count(*)::int as n from public.party_stash_items')).rows).toEqual([{ n: 0 }]);
 	expect((await ledger()).rows.slice(-2).map((l) => [l.action, l.amount, l.note])).toEqual([
-		['correct_eb', 700, 'fence paid out'], ['remove_item', null, 'sold']
+		['correct_eb', 600, 'fence paid out'], ['remove_item', null, 'sold']
 	]);
 });

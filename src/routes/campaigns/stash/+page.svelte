@@ -1,20 +1,21 @@
 <script lang="ts">
 	// The party stash (#76): shared eb and items, and a ledger of who moved what.
-	// The database changes the stash; this page then changes the acting
-	// character's sheet on this device to match.
+	// The database changes the stash and the acting character's sheet together,
+	// in the cloud; the device syncs before and after each move.
 	import Panel from '#lib/components/Panel.svelte';
 	import StashItemRow from '#lib/components/campaigns/StashItemRow.svelte';
 	import { myRole } from '#lib/campaigns/api.ts';
 	import { campaign } from '#lib/campaigns/current.svelte.ts';
 	import { listMyCharacters, type MyCharacter } from '#lib/campaigns/party.ts';
 	import {
-		correctEb, describe, loadStash, moveEb, putItem, removeItem, takeItem, watchStash, type Stash
+		addLoot as addLootCall, correctEb, describe, loadStash, moveEb, putItem, removeItem, takeItem, throughCloud, watchStash,
+		type Stash
 	} from '#lib/campaigns/stash.ts';
 	import type { Character } from '#lib/engine/types.ts';
 	import { gearOf } from '#lib/rulesets/red/gear.ts';
-	import { ebFromStash, ebToStash, readStashItem, stashProblem, withGear, withoutGear } from '#lib/rulesets/red/stash.ts';
+	import { stashProblem } from '#lib/rulesets/red/stash.ts';
 	import { ebOf, localToday } from '#lib/rulesets/red/upkeep.ts';
-	import { getCharacter, saveCharacter } from '#lib/storage/characters.ts';
+	import { getCharacter } from '#lib/storage/characters.ts';
 	import { gm } from '#lib/supabase/gm.svelte.ts';
 
 	let stash = $state.raw<Stash | null>(null);
@@ -91,62 +92,58 @@
 		}
 	}
 
-	async function save(next: Character, done: string, failed: string): Promise<string> {
-		try {
-			await saveCharacter(next);
-			acting = next;
-			return done;
-		} catch {
-			return failed;
-		}
+	const needCharacter = 'Pick which of your characters is acting.';
+
+	/** Re-read the acting sheet after the sync brought the cloud's version down. */
+	async function reread() {
+		const id = actingId;
+		const fresh = id ? await getCharacter(id) : undefined;
+		if (actingId === id) acting = fresh ?? null;
 	}
 
-	const needCharacter = 'Pick which of your characters is acting.';
-	const notHere = 'Open this character on this device first, so its sheet can change.';
+	/** A move that changes the acting sheet: the server does both sides at once. */
+	function sheetMove(work: (characterId: string) => Promise<{ ok: true } | { ok: false; error: string }>, done: () => string) {
+		void run(async () => {
+			const id = actingId;
+			if (!id) return needCharacter;
+			const result = await throughCloud(() => work(id).then((r) => (r.ok ? { ok: true as const, value: null } : r)));
+			await reread();
+			return result.ok ? done() : result.error;
+		});
+	}
 
 	function ebMove(sign: 1 | -1) {
-		void run(async () => {
-			if (!acting) return actingId ? notHere : needCharacter;
-			const n = amount ?? 0;
-			const sheet = sign > 0 ? ebToStash(acting, n, localToday()) : ebFromStash(acting, n, localToday());
-			if (!sheet.ok) return sheet.reason;
-			const result = await moveEb(campaign.id, sign * n, acting.name, note);
-			if (!result.ok) return result.error;
+		const n = amount ?? 0;
+		if (!Number.isSafeInteger(n) || n < 1) {
+			message = 'Enter a whole amount of eb.';
+			return;
+		}
+		sheetMove((id) => moveEb(campaign.id, id, sign * n, note, localToday()), () => {
 			amount = null;
 			note = '';
-			return save(sheet.character, sign > 0 ? `Put ${n} eb in the stash.` : `Took ${n} eb.`,
-				`The stash changed by ${sign * n} eb, but the sheet could not save. Change its cash by hand.`);
+			return sign > 0 ? `Put ${n} eb in the stash.` : `Took ${n} eb.`;
 		});
 	}
 
 	function putIn() {
-		void run(async () => {
-			if (!acting) return actingId ? notHere : needCharacter;
-			const item = gearOf(acting.extra).find((g) => g.id === gearId);
-			if (!item) return 'Pick an item from the sheet.';
-			const problem = stashProblem(item);
-			if (problem) return problem;
-			const sheet = withoutGear(acting, item.id);
-			if (!sheet.ok) return sheet.reason;
-			const { id: _id, ...stored } = item;
-			const result = await putItem(campaign.id, stored, acting.name);
-			if (!result.ok) return result.error;
+		const item = acting ? gearOf(acting.extra).find((g) => g.id === gearId) : undefined;
+		if (!item) {
+			message = 'Pick an item from the sheet.';
+			return;
+		}
+		const problem = stashProblem(item);
+		if (problem) {
+			message = problem;
+			return;
+		}
+		sheetMove((id) => putItem(campaign.id, id, item.id), () => {
 			gearId = '';
-			return save(sheet.character, `${item.name} is in the stash.`,
-				`${item.name} is in the stash, but the sheet could not save. Remove it from the sheet by hand.`);
+			return `${item.name} is in the stash.`;
 		});
 	}
 
 	function take(stashItemId: string, name: string) {
-		void run(async () => {
-			if (!acting) return actingId ? notHere : needCharacter;
-			const result = await takeItem(campaign.id, stashItemId, acting.name);
-			if (!result.ok) return result.error;
-			const item = readStashItem(result.value, crypto.randomUUID());
-			if (!item) return `${name} was damaged in the stash and could not be added. Ask the GM to re-add it.`;
-			return save(withGear(acting, item), `${name} added to ${acting.name}'s gear.`,
-				`You took ${name}, but the sheet could not save. Add it to the sheet by hand.`);
-		});
+		sheetMove((id) => takeItem(campaign.id, id, stashItemId), () => `${name} added to ${acting?.name ?? 'the'}'s gear.`);
 	}
 
 	function addLoot(event: SubmitEvent) {
@@ -154,7 +151,7 @@
 		void run(async () => {
 			const qty = lootQty ?? 1;
 			if (!Number.isInteger(qty) || qty < 1) return 'Quantity must be a whole number, 1 or more.';
-			const result = await putItem(campaign.id, { kind: 'item', name: lootName.trim(), quantity: qty }, null);
+			const result = await addLootCall(campaign.id, lootName.trim(), qty);
 			if (!result.ok) return result.error;
 			const done = `${lootName.trim()} added to the stash.`;
 			lootName = '';
@@ -208,7 +205,7 @@
 					</select>
 				</label>
 				{#if acting}<p class="dim">{ebOf(acting.extra).toLocaleString('en')} eb on hand.</p>
-				{:else if actingId}<p class="dim">{notHere}</p>{/if}
+				{:else if actingId}<p class="dim">This character's sheet isn't on this device yet. It arrives with the next sync.</p>{/if}
 			{:else}
 				<p class="dim">To move eb and items, put one of your characters in this campaign on <a href="/campaigns">Campaign HQ</a>.</p>
 			{/if}
