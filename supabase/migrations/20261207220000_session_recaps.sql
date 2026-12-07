@@ -40,6 +40,7 @@ end;
 $$;
 create trigger session_recap_check before insert or update on public.session_recaps
 for each row execute function public.check_session_recap();
+revoke all on function public.check_session_recap() from public;
 
 alter table public.session_recaps enable row level security;
 create policy "GM reads drafts and members read published recaps" on public.session_recaps
