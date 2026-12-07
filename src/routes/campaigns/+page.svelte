@@ -151,6 +151,8 @@
 	{/if}
 </section>
 
+{#if here}<p><a href="/campaigns/timeline">CAMPAIGN TIMELINE →</a></p>{/if}
+
 {#if !wide}
 	<!-- Plain view switches (not an ARIA tab widget): Tab and Enter, like any button. -->
 	<div class="tabs" role="group" aria-label="Show">
