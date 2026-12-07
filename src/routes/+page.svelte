@@ -10,6 +10,7 @@
 	import { characterSync } from '#lib/sync/characters.svelte.ts';
 	import { gm } from '#lib/supabase/gm.svelte.ts';
 	import CharacterPortrait from '#lib/components/CharacterPortrait.svelte';
+	import NextSession from '#lib/components/campaigns/NextSession.svelte';
 
 	let me = $state<{ id: string; summary: PartyMember } | null>(null);
 	let runners = $state<{ id: string; summary: PartyMember }[]>([]);
@@ -79,6 +80,7 @@
 
 <div class="dashboard wide-page">
 <section class="next" aria-labelledby="next-title">
+	<NextSession />
 	<header class="table-head"><h2 id="next-title" class="section-title">NEXT UP</h2><p class="table-name">{campaign.name}</p></header>
 	{#if gm.isGm}
 		<div class="gm-task"><div><span class="kicker">YOUR TABLE</span><h3>Run the fight</h3><p class="dim small">Open your campaign's combat console.</p></div><a class="primary task-link" href="/combat">RUN COMBAT →</a></div>
