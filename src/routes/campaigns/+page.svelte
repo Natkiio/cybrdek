@@ -1,7 +1,9 @@
 <script lang="ts">
 	import MyCharacterPanel from '#lib/components/campaigns/MyCharacterPanel.svelte';
 	import PartyPanel from '#lib/components/campaigns/PartyPanel.svelte';
+	import SessionScheduler from '#lib/components/campaigns/SessionScheduler.svelte';
 	import MessageComposer from '#lib/components/messages/MessageComposer.svelte';
+	import DiscordPanel from '#lib/components/campaigns/DiscordPanel.svelte';
 	import Panel from '#lib/components/Panel.svelte';
 	import {
 		campaignDisplayName,
@@ -164,6 +166,7 @@
 	{#if wide || view === 'this'}
 		<div class="col">
 			{#if here === 'gm'}
+				{#key `${gm.userId}:${campaign.id}`}<SessionScheduler campaignId={campaign.id} />{/key}
 				<Panel title="RUN THE GAME">
 					<nav class="tools" aria-label="Game tools">
 						{#each TOOLS as t (t.href)}
@@ -187,6 +190,7 @@
 				<!-- Keyed: a new account or campaign gets a fresh panel, never the last one's contents. -->
 				{#key `${gm.userId}:${campaign.id}`}<MessageComposer campaignId={campaign.id} />{/key}
 				{#key `${gm.userId}:${campaign.id}`}<PartyPanel campaignId={campaign.id} />{/key}
+				{#if here === 'gm'}{#key `${gm.userId}:${campaign.id}`}<DiscordPanel campaignId={campaign.id} />{/key}{/if}
 			{:else if gm.userId && myRole === 'player'}
 				{#key `${gm.userId}:${campaign.id}`}
 					<MyCharacterPanel userId={gm.userId} campaignId={campaign.id} campaignName={campaign.name} />

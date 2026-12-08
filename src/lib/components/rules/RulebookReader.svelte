@@ -123,10 +123,13 @@
 <Panel title="YOUR RULEBOOK">
 	<p>Load your own Cyberpunk RED PDF. The book and search index stay on this device and are never uploaded.</p>
 	<p class="dim">Available offline after loading. Clearing this site's browser data removes your copy.</p>
-	<label class="picker">{book ? 'REPLACE PDF' : 'CHOOSE PDF'}
-		<input type="file" accept="application/pdf,.pdf" disabled={busy} onchange={choose} />
+	<!-- The native file input is visually hidden but still focusable inside
+	     the label, so the styled [ LOAD RULEBOOK ] works by tap and keyboard (#101). -->
+	<label class="picker" class:disabled={busy}>
+		<span aria-hidden="true">[ {book ? 'REPLACE RULEBOOK' : 'LOAD RULEBOOK'} ]</span>
+		<input type="file" accept="application/pdf,.pdf" aria-label={book ? 'Replace rulebook PDF' : 'Load rulebook PDF'} disabled={busy} onchange={choose} />
 	</label>
-	{#if book}<p class="filename">{book.name} · {book.index.pages.length} PDF pages</p>{/if}
+	{#if book}<p class="filename"><span aria-hidden="true">&gt; </span>{book.name} · {book.index.pages.length} PDF pages</p>{/if}
 	{#if busy}<p role="status">{status || 'Removing on-device book…'}</p>{/if}
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	{#if book || error}
@@ -185,10 +188,25 @@
 	.dim { color: var(--muted); font-size: 0.85rem; }
 	.error { color: var(--red-soft); overflow-wrap: anywhere; }
 	.filename { color: var(--bright); overflow-wrap: anywhere; }
-	.picker { display: grid; gap: 0.5rem; margin: 1rem 0; }
+	.picker {
+		position: relative;
+		display: inline-flex;
+		align-items: center;
+		min-height: 44px;
+		margin: 1rem 0 0.25rem;
+		padding: 0 0.9rem;
+		border: 1px solid var(--red-dim);
+		color: var(--red-soft);
+		font-family: var(--f-label);
+		font-size: 0.7rem;
+		letter-spacing: 0.1em;
+		cursor: pointer;
+	}
+	.picker:hover, .picker:focus-within { border-color: var(--red); color: var(--red); box-shadow: 0 0 10px var(--red-glow); }
+	.picker.disabled { opacity: 0.5; cursor: progress; }
+	.picker input { position: absolute; inset: 0; width: 1px; height: 1px; min-height: 0; opacity: 0; }
 	input, button { min-height: 44px; }
 	input { min-width: 0; width: 100%; }
-	input[type='file'] { max-width: 100%; }
 	.search { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem; }
 	.navigation, .zoom, .remove { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0.5rem 0; }
 	.navigation label { display: flex; align-items: center; gap: 0.4rem; }
