@@ -6,6 +6,8 @@
 	import Panel from '#lib/components/Panel.svelte';
 	import { clearRolls, getRolls, isCrit, isFumble } from '#lib/rolls/log.svelte.ts';
 	import { readSoundEnabled, writeSoundEnabled } from '#lib/sound/beep.ts';
+	import { campaign } from '#lib/campaigns/current.svelte.ts';
+	import { discord, postToDiscord, refreshDiscord } from '#lib/discord/api.svelte.ts';
 
 	// Only the last 5 rolls, everywhere: more gets cluttered (owner, #101).
 	let { characterId, limit = 5, secondaryControls = false }: { characterId?: string; limit?: number; secondaryControls?: boolean } = $props();
@@ -18,6 +20,22 @@
 		soundEnabled = writeSoundEnabled(requested) ? requested : readSoundEnabled();
 	}
 	let campaignView = $state(true);
+
+	// POST on your own shared rolls when the GM has connected Discord (#86).
+	$effect(() => {
+		if (sharedRolls.member && gm.userId) void refreshDiscord(campaign.id);
+	});
+	let posting = $state<string | null>(null);
+	let posted = $state<Record<string, string>>({}); // roll id → what happened
+	async function post(id: string) {
+		posting = id;
+		const problem = await postToDiscord(campaign.id, 'roll', id);
+		posting = null;
+		posted[id] = problem ?? 'POSTED';
+	}
+	const canPost = (entry: RollEntry | CampaignRoll) => discord.enabled && discord.campaignId === campaign.id && showingCampaign
+		&& 'userId' in entry && entry.userId === gm.userId && !entry.hidden
+		&& !sharedRolls.pendingEntries.some((pending) => pending.id === entry.id);
 	let showingCampaign = $derived(campaignView && sharedRolls.member && CAMPAIGN_ROLLS_ALWAYS_VISIBLE);
 	let campaignEntries = $derived([
 		...sharedRolls.pendingEntries,
@@ -98,6 +116,15 @@
 						<strong class="total">{entry.result.total}</strong>
 						<time datetime={new Date(entry.at).toISOString()}>{formatTime(entry.at)}</time>
 					</div>
+					{#if canPost(entry)}
+						<div class="share">
+							{#if posted[entry.id]}<span class="posted" role="status">{posted[entry.id]}</span>{/if}
+							{#if posted[entry.id] !== 'POSTED'}
+								<button type="button" class="post" disabled={posting !== null} aria-label="Post this roll to Discord"
+									onclick={() => post(entry.id)}>{posting === entry.id ? 'POSTING…' : 'POST TO DISCORD'}</button>
+							{/if}
+						</div>
+					{/if}
 				</li>
 			{/each}
 		</ol>
@@ -109,6 +136,9 @@
 </Panel>
 
 <style>
+	.share { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem; margin-top: 0.3rem; }
+	.post { font-size: 0.65rem; letter-spacing: 0.08em; }
+	.posted { color: var(--muted); font-size: 0.7rem; }
 	.source { color: var(--label); font-size: 0.7rem; letter-spacing: 0.1em; margin: 0 0 0.6rem; }
 	.latest { border-left: 2px solid var(--bright); padding: 0.8rem; }
 	.latest .total { font-size: 2.25rem; }
