@@ -179,3 +179,29 @@ it('lets only the GM remove items and correct eb, with a reason', async () => {
 		['correct_eb', 600, 'fence paid out'], ['remove_item', null, 'sold']
 	]);
 });
+
+it('does a move sent again under the same op id only once, and keeps op ids private', async () => {
+	const op = crypto.randomUUID();
+	const send = (user: string, character: string) =>
+		as(user, `select public.stash_move_eb($1, $2, 100, 'retry', '2045-03-08', $3) as total`, [campaign, character, op]);
+	const before = (await ledger()).rows.length;
+	expect((await send(PLAYER, 'rook')).rows).toEqual([{ total: 1100 }]);
+	// The reply was lost and the device tries again: same answer, nothing moved twice.
+	expect((await send(PLAYER, 'rook')).rows).toEqual([{ total: 1100 }]);
+	expect((await extra(PLAYER, 'rook')).data.extra.eb).toBe(300);
+	expect((await ledger()).rows.length).toBe(before + 1);
+	// Someone else's op id is not theirs to replay.
+	expect((await send(OTHER, 'vex')).error).toBe('23505');
+	expect((await as(PLAYER, 'select op from public.party_ledger')).error).toBe('42501');
+});
+
+it("keeps worn-down armor's damage through the stash, within its SP", async () => {
+	const worn = { id: 'w1', kind: 'armor', name: 'Vest', sp: 11, location: 'body', equipped: true, currentSp: { body: 4 } };
+	const impossible = { ...worn, id: 'w2', currentSp: { body: 12 } };
+	await as(PLAYER, `select public.save_character($1::uuid, 'rook', $2::jsonb, 3000000000000::bigint)`,
+		[PLAYER, sheet('rook', 'Rook', 300, [worn, impossible])]);
+	expect((await put(PLAYER, 'w2')).error).toBe('22023');
+	const id = (await put(PLAYER, 'w1')).rows[0].id;
+	await take(OTHER, id);
+	expect((await extra(OTHER, 'vex')).data.extra.gear.at(-1)).toMatchObject({ name: 'Vest', equipped: false, currentSp: { body: 4 } });
+});

@@ -18,7 +18,8 @@ const rook = {
 };
 
 async function fakeStash(page: Page, loseReplies = false) {
-	const stash = { eb: 200, items: [] as { id: string; name: string; item: Record<string, unknown>; added_at: string }[], ledger: [] as Record<string, unknown>[] };
+	const ops = new Set<string>();
+	const stash = { loseReplies, moves: 0, eb: 200, items: [] as { id: string; name: string; item: Record<string, unknown>; added_at: string }[], ledger: [] as Record<string, unknown>[] };
 	// The account's copy of Rook in the cloud, which the stash functions change.
 	const cloud = { data: structuredClone(rook) as typeof rook & { extra: Record<string, unknown> }, updated_at: 1000 };
 	const changed = (extra: Record<string, unknown>) => {
@@ -47,11 +48,15 @@ async function fakeStash(page: Page, loseReplies = false) {
 		if (url.pathname.endsWith('/party_stash_items')) return json(route, stash.items);
 		if (url.pathname.endsWith('/party_ledger')) return json(route, stash.ledger);
 		if (url.pathname.endsWith('/stash_move_eb')) {
+			// Like the database: a move sent again under the same op id is not repeated.
+			if (ops.has(body.op)) return json(route, stash.eb);
+			ops.add(body.op);
+			stash.moves++;
 			if (stash.eb + body.amount < 0) return json(route, { code: 'P0001', message: 'not enough' }, 400);
 			stash.eb += body.amount;
 			changed({ eb: (cloud.data.extra.eb as number) - body.amount });
 			log(body.amount > 0 ? 'put_eb' : 'take_eb', { amount: body.amount, note: body.note });
-			return loseReplies ? route.abort('connectionreset') : json(route, stash.eb);
+			return stash.loseReplies ? route.abort('connectionreset') : json(route, stash.eb);
 		}
 		if (url.pathname.endsWith('/stash_put_item')) {
 			const { id: _id, ...item } = gear.find((g) => g.id === body.gear_id)!;
@@ -156,15 +161,29 @@ test('loot can be added without a character', async ({ page }) => {
 
 test('a move the server made whose reply was lost still reaches the sheet', async ({ page }) => {
 	await signedIn(page.context());
-	await fakeStash(page, true);
+	const stash = await fakeStash(page, true);
 	await seed(page);
 	await page.goto('/campaigns/stash');
 	await expect(page.getByText('1,000 eb on hand.')).toBeVisible();
 	await page.getByLabel('Amount of eb').fill('300');
 	await page.getByRole('button', { name: 'PUT IN' }).first().click();
-	await expect(page.getByRole('status')).toHaveText('The stash needs a connection. Try again.');
-	// The sync after the move brought the cloud's sheet down anyway: no double spend on retry.
+	await expect(page.getByRole('status')).toContainText('may or may not have gone through');
+	// The sync after the move brought the cloud's sheet down anyway.
 	await expect(page.getByText('700 eb on hand.')).toBeVisible();
 	expect((await sheetEb(page)).eb).toBe(700);
 	await expect(page.locator('.pot .value')).toHaveText('500');
+
+	// Trying the same move again sends the same op id, so it is not done twice.
+	stash.loseReplies = false;
+	await page.getByLabel('Amount of eb').fill('300');
+	await page.getByRole('button', { name: 'PUT IN' }).first().click();
+	await expect(page.locator('.pot .value')).toHaveText('500');
+	expect(stash.moves).toBe(1);
+	expect((await sheetEb(page)).eb).toBe(700);
+
+	// A new move afterwards is a new op and goes through.
+	await page.getByLabel('Amount of eb').fill('300');
+	await page.getByRole('button', { name: 'PUT IN' }).first().click();
+	await expect(page.locator('.pot .value')).toHaveText('800');
+	expect(stash.moves).toBe(2);
 });

@@ -43,6 +43,7 @@ export function stashError(error: { code?: string; message?: string } | null): s
 		case 'P0002': return 'Someone already took that item.';
 		case '42501': return error.message?.includes('GM') ? error.message + '.' : 'Only members of this campaign can use its stash.';
 		case '22023': return (error.message ?? 'That was not accepted') + '.';
+		case '23505': return 'That move already went through.';
 		default: return 'The stash needs a connection. Try again.';
 	}
 }
@@ -77,9 +78,27 @@ export async function loadStash(campaignId: string): Promise<Result<Stash>> {
 	};
 }
 
-async function call<T>(fn: string, args: Record<string, unknown>): Promise<Result<T>> {
-	const { data, error } = await supabase().rpc(fn, args).abortSignal(AbortSignal.timeout(TIMEOUT_MS));
-	return error ? { ok: false, error: stashError(error) } : { ok: true, value: data as T };
+export const NO_REPLY = 'No reply, so that may or may not have gone through. Check the ledger: trying the same move again will not repeat it.';
+
+/** A refusal from the database carries a SQLSTATE; anything else means we never heard back. */
+const answered = (error: { code?: string }) => /^[0-9A-Z]{5}$/.test(error.code ?? '');
+
+// Moves whose reply was lost, by what they were, with the id they were sent under.
+const unanswered = new Map<string, string>();
+
+/**
+ * Sends a move with an operation id. When the reply is lost, the same move
+ * tried again reuses that id, and the database does it at most once.
+ */
+export async function call<T>(fn: string, args: Record<string, unknown>): Promise<Result<T>> {
+	const key = fn + JSON.stringify(args);
+	const op = unanswered.get(key) ?? crypto.randomUUID();
+	unanswered.delete(key);
+	const { data, error } = await supabase().rpc(fn, { ...args, op }).abortSignal(AbortSignal.timeout(TIMEOUT_MS));
+	if (!error) return { ok: true, value: data as T };
+	if (answered(error)) return { ok: false, error: stashError(error) };
+	unanswered.set(key, op);
+	return { ok: false, error: NO_REPLY };
 }
 
 export const STILL_UPLOADING = 'Your sheet has changes still uploading. Try again when it says SYNCED.';
