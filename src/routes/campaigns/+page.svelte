@@ -125,7 +125,8 @@
 		{ href: '/map', icon: '▦', label: 'MAP' },
 		{ href: '/lore', icon: '≡', label: 'LORE' },
 		{ href: '/campaigns/party', icon: '◉', label: 'PARTY' },
-		{ href: '/messages', icon: '✉', label: 'MESSAGES' }
+		{ href: '/messages', icon: '✉', label: 'MESSAGES' },
+		{ href: '/campaigns/recaps', icon: '◷', label: 'TIMELINE' }
 	];
 
 	const roleLabel = (c: CampaignListing) => (c.role === 'gm' ? 'GM' : c.role === 'player' ? 'PLAYER' : 'PUBLIC');
@@ -146,6 +147,8 @@
 	</div>
 	{#if !gm.userId}
 		<p class="dim small"><a href="/account">Sign in</a> to join a campaign with an invite link, or start your own.</p>
+	{:else if here === 'player'}
+		<p class="small"><a href="/campaigns/recaps">READ THE TIMELINE ›</a></p>
 	{:else if loaded && !here}
 		<p class="dim small">You're not in this campaign. Join one with its GM's invite link, or switch to one of yours.</p>
 	{/if}
