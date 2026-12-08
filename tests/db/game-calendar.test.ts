@@ -44,7 +44,7 @@ beforeAll(async () => {
 afterAll(() => db.close());
 
 it('lets members read events while outsiders and anonymous visitors see nothing', async () => {
-  expect((await as(GM, `insert into public.calendar_events(campaign_id,day_number,title,kind) values ($1,4,'Rent','rent')`, [campaign])).error).toBeNull();
+  expect((await as(GM, `insert into public.calendar_events(campaign_id,event_date,title,kind) values ($1,'2045-03-04','Rent','rent')`, [campaign])).error).toBeNull();
   for (const user of [GM, PLAYER]) {
     expect((await as(user, 'select title from public.calendar_events where campaign_id = $1', [campaign])).rows).toEqual([{ title: 'Rent' }]);
   }
@@ -52,35 +52,39 @@ it('lets members read events while outsiders and anonymous visitors see nothing'
     const read = await as(user, 'select title from public.calendar_events where campaign_id = $1', [campaign]);
     expect(read.rows).toEqual([]);
   }
-  expect((await as(OUTSIDER, 'select current_day from public.campaign_calendar where campaign_id = $1', [campaign])).rows).toEqual([]);
+  expect((await as(OUTSIDER, 'select game_date from public.campaign_calendar where campaign_id = $1', [campaign])).rows).toEqual([]);
 });
 
-it('allows only the GM to write events and set the day', async () => {
+it('allows only the GM to write events and set the date', async () => {
   for (const user of [PLAYER, OUTSIDER, null]) {
-    expect((await as(user, `insert into public.calendar_events(campaign_id,day_number,title) values ($1,5,'No')`, [campaign])).error).not.toBeNull();
-    expect((await as(user, 'select public.set_game_day($1, 2)', [campaign])).error).toBe('42501');
+    expect((await as(user, `insert into public.calendar_events(campaign_id,event_date,title) values ($1,'2045-03-05','No')`, [campaign])).error).not.toBeNull();
+    expect((await as(user, `select public.set_game_date($1,'2045-03-02'::date)`, [campaign])).error).toBe('42501');
   }
   expect((await as(PLAYER, `update public.calendar_events set title = 'Changed' where campaign_id = $1 returning id`, [campaign])).rows).toEqual([]);
   expect((await as(PLAYER, 'delete from public.calendar_events where campaign_id = $1 returning id', [campaign])).rows).toEqual([]);
   expect((await as(GM, `update public.calendar_events set title = 'Due' where campaign_id = $1 returning id`, [campaign])).rows).toHaveLength(1);
 });
 
-it('rejects invalid days and logs exactly one row for each actual day change', async () => {
-  for (const day of [0, -1, 1000001]) expect((await as(GM, 'select public.set_game_day($1,$2)', [campaign, day])).error).toBe('22023');
-  expect((await as(GM, 'select public.set_game_day($1,2)', [campaign])).error).toBeNull();
-  expect((await as(GM, 'select public.set_game_day($1,2)', [campaign])).error).toBeNull();
-  expect((await as(GM, 'select public.set_game_day($1,5)', [campaign])).error).toBeNull();
-  expect((await as(PLAYER, 'select current_day from public.campaign_calendar where campaign_id = $1', [campaign])).rows).toEqual([{ current_day: 5 }]);
-  expect((await as(PLAYER, 'select old_day,new_day from public.calendar_day_changes where campaign_id = $1 order by id', [campaign])).rows)
-    .toEqual([{ old_day: 1, new_day: 2 }, { old_day: 2, new_day: 5 }]);
-  expect((await as(OUTSIDER, 'select * from public.calendar_day_changes where campaign_id = $1', [campaign])).rows).toEqual([]);
+it('sets an anchor once, enforces date bounds, and logs backward corrections exactly once', async () => {
+  for (const date of ['0001-01-01 BC', '10000-01-01'])
+    expect((await as(GM, 'select public.set_game_date($1,$2::date)', [campaign, date])).error).toBe('22023');
+  expect((await as(GM, 'select public.set_game_date($1,null)', [campaign])).error).toBe('22023');
+  for (const date of ['2045-03-01', '2045-03-05', '2045-03-03', '2045-03-03'])
+    expect((await as(GM, 'select public.set_game_date($1,$2::date)', [campaign, date])).error).toBeNull();
+  expect((await as(GM, `select public.set_game_date($1,'2045-02-28'::date)`, [campaign])).error).toBe('22023');
+  expect((await as(PLAYER, 'select start_date::text,game_date::text from public.campaign_calendar where campaign_id = $1', [campaign])).rows)
+    .toEqual([{ start_date: '2045-03-01', game_date: '2045-03-03' }]);
+  expect((await as(PLAYER, 'select old_date::text,new_date::text from public.calendar_date_changes where campaign_id = $1 order by id', [campaign])).rows)
+    .toEqual([{ old_date: null, new_date: '2045-03-01' }, { old_date: '2045-03-01', new_date: '2045-03-05' },
+      { old_date: '2045-03-05', new_date: '2045-03-03' }]);
+  expect((await as(OUTSIDER, 'select * from public.calendar_date_changes where campaign_id = $1', [campaign])).rows).toEqual([]);
 });
 
 it('keeps the audit append-only, including for the GM', async () => {
   for (const user of [GM, PLAYER]) {
-    expect((await as(user, 'insert into public.calendar_day_changes(campaign_id,old_day,new_day,changed_by) values ($1,1,7,$2)', [campaign, GM])).error).toBe('42501');
-    expect((await as(user, 'update public.calendar_day_changes set new_day = 99')).error).toBe('42501');
-    expect((await as(user, 'delete from public.calendar_day_changes')).error).toBe('42501');
-    expect((await as(user, 'update public.campaign_calendar set current_day = 99')).error).toBe('42501');
+    expect((await as(user, `insert into public.calendar_date_changes(campaign_id,old_date,new_date,changed_by) values ($1,'2045-03-01','2045-03-07',$2)`, [campaign, GM])).error).toBe('42501');
+    expect((await as(user, `update public.calendar_date_changes set new_date = '2045-03-07'`)).error).toBe('42501');
+    expect((await as(user, 'delete from public.calendar_date_changes')).error).toBe('42501');
+    expect((await as(user, `update public.campaign_calendar set game_date = '2045-03-07'`)).error).toBe('42501');
   }
 });

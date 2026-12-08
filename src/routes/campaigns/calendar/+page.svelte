@@ -2,11 +2,13 @@
   import Panel from '#lib/components/Panel.svelte';
   import { campaign } from '#lib/campaigns/current.svelte.ts';
   import { gm } from '#lib/supabase/gm.svelte.ts';
-  import { loadCalendar, removeCalendarEvent, saveCalendarEvent, setGameDay, type CalendarEvent, type EventKind } from '#lib/calendar/api.ts';
+  import { loadCalendar, removeCalendarEvent, saveCalendarEvent, setGameDate, type CalendarEvent, type EventKind } from '#lib/calendar/api.ts';
+  import { addGameDays, formatGameDate, gameDayNumber, gameDaysBetween, isGameDate } from '#lib/calendar/dates.ts';
   import { latestOnly } from '#lib/lore/latest.ts';
 
-  let day = $state(1);
-  let chosenDay = $state(1);
+  let startDate = $state<string | null>(null);
+  let gameDate = $state<string | null>(null);
+  let chosenDate = $state('');
   let events = $state<CalendarEvent[]>([]);
   let loaded = $state(false);
   let busy = $state(false);
@@ -14,19 +16,20 @@
   let editing = $state<string | null>(null);
   let title = $state('');
   let note = $state('');
-  let eventDay = $state(1);
+  let eventDate = $state('');
   let kind = $state<EventKind>('other');
   const latest = latestOnly();
-  const upcoming = $derived(events.filter((event) => event.day_number >= day));
-  const overdue = $derived(events.filter((event) => event.day_number < day));
+  const upcoming = $derived(gameDate ? events.filter((event) => event.event_date >= gameDate!) : events);
+  const overdue = $derived(gameDate ? events.filter((event) => event.event_date < gameDate!) : []);
 
   async function refresh() {
     const current = latest.begin();
     const result = await loadCalendar(campaign.id);
     if (!current()) return;
-    day = result.day;
-    chosenDay = result.day;
-    eventDay = result.day;
+    startDate = result.startDate;
+    gameDate = result.gameDate;
+    chosenDate = result.gameDate ?? '';
+    eventDate = result.gameDate ?? '';
     events = result.events;
     error = result.error ?? '';
     loaded = true;
@@ -37,10 +40,10 @@
     void refresh();
   });
 
-  async function changeDay(next: number) {
-    if (!Number.isInteger(next) || next < 1 || next > 1000000) return;
+  async function changeDate(next: string) {
+    if (!isGameDate(next)) return;
     busy = true;
-    error = (await setGameDay(campaign.id, next)) ?? '';
+    error = (await setGameDate(campaign.id, next)) ?? '';
     busy = false;
     if (!error) await refresh();
   }
@@ -48,21 +51,21 @@
     editing = event.id;
     title = event.title;
     note = event.note;
-    eventDay = event.day_number;
+    eventDate = event.event_date;
     kind = event.kind;
   }
   function clearForm() {
     editing = null;
     title = '';
     note = '';
-    eventDay = day;
+    eventDate = gameDate ?? '';
     kind = 'other';
   }
   async function save(e: SubmitEvent) {
     e.preventDefault();
-    if (!title.trim() || !Number.isInteger(eventDay) || eventDay < 1) return;
+    if (!title.trim() || !isGameDate(eventDate)) return;
     busy = true;
-    error = (await saveCalendarEvent(campaign.id, { id: editing ?? undefined, day_number: eventDay, title, note, kind })) ?? '';
+    error = (await saveCalendarEvent(campaign.id, { id: editing ?? undefined, event_date: eventDate, title, note, kind })) ?? '';
     busy = false;
     if (!error) { clearForm(); await refresh(); }
   }
@@ -78,7 +81,7 @@
 <svelte:head><title>GAME CALENDAR // CYBRDEK</title></svelte:head>
 <p><a href="/campaigns">← CAMPAIGN HQ</a></p>
 <h1>GAME CALENDAR</h1>
-<p class="dim">In-world days for {campaign.name}. Session dates are scheduled separately.</p>
+<p class="dim">In-game dates for {campaign.name}. Session dates are scheduled separately. Reminders are notes only.</p>
 {#if !gm.userId}
   <Panel><p><a href="/account">Sign in</a> to see your campaign calendar.</p></Panel>
 {:else if !loaded}
@@ -87,25 +90,30 @@
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   <div class="layout">
     <div>
-      <Panel title="CURRENT DAY">
-        <p class="today">DAY {day}</p>
+      <Panel title="GAME DATE">
+        {#if gameDate && startDate}
+          <p class="today">{formatGameDate(gameDate)}</p>
+          <p class="dim">Day {gameDayNumber(startDate, gameDate)} of the campaign</p>
+        {:else}
+          <p class="dim">The GM has not set the campaign start date yet.</p>
+        {/if}
         {#if gm.isGm}
           <div class="controls">
-            <button type="button" disabled={busy || day >= 1000000} onclick={() => changeDay(day + 1)}>ADVANCE 1 DAY</button>
-            <label>SET DAY <input type="number" min="1" max="1000000" bind:value={chosenDay} /></label>
-            <button type="button" disabled={busy || chosenDay === day} onclick={() => changeDay(chosenDay)}>SET</button>
+            {#if gameDate && gameDate < '9999-12-31'}<button type="button" disabled={busy} onclick={() => changeDate(addGameDays(gameDate!, 1))}>ADVANCE 1 DAY</button>{/if}
+            <label>{gameDate ? 'SET DATE' : 'START DATE'} <input type="date" min={startDate ?? '0001-01-01'} max="9999-12-31" required bind:value={chosenDate} /></label>
+            <button type="button" disabled={busy || !isGameDate(chosenDate) || chosenDate === gameDate || !!(startDate && chosenDate < startDate)} onclick={() => changeDate(chosenDate)}>SET</button>
           </div>
-          <p class="dim">Changing the day is recorded for the campaign.</p>
+          <p class="dim">Date changes, including corrections backwards, are recorded. The start date anchors Day 1.</p>
         {/if}
       </Panel>
       {#if gm.isGm}
         <Panel title={editing ? 'EDIT EVENT' : 'ADD EVENT'}>
           <form onsubmit={save}>
-            <label>DAY <input type="number" min="1" max="1000000" required bind:value={eventDay} /></label>
+            <label>DATE <input type="date" min="0001-01-01" max="9999-12-31" required bind:value={eventDate} /></label>
             <label>TYPE <select bind:value={kind}><option value="other">OTHER</option><option value="deadline">DEADLINE</option><option value="rent">RENT</option><option value="healing">HEALING</option></select></label>
             <label>TITLE <input required maxlength="100" bind:value={title} /></label>
             <label>NOTE <textarea maxlength="1000" rows="3" bind:value={note}></textarea></label>
-            <div class="actions"><button type="submit" disabled={busy || !title.trim()}>SAVE</button>{#if editing}<button type="button" onclick={clearForm}>CANCEL</button>{/if}</div>
+            <div class="actions"><button type="submit" disabled={busy || !title.trim() || !isGameDate(eventDate)}>SAVE</button>{#if editing}<button type="button" onclick={clearForm}>CANCEL</button>{/if}</div>
           </form>
         </Panel>
       {/if}
@@ -114,10 +122,10 @@
       <Panel title="UPCOMING">
         {#if upcoming.length === 0}<p class="dim">No upcoming events.</p>{/if}
         {#each upcoming as event (event.id)}
-          <article><header><strong>DAY {event.day_number}</strong> <span>{event.kind.toUpperCase()}</span> <small>{event.day_number === day ? 'TODAY' : `IN ${event.day_number - day} DAYS`}</small></header><h2>{event.title}</h2>{#if event.note}<p>{event.note}</p>{/if}{#if gm.isGm}<div class="actions"><button type="button" onclick={() => edit(event)}>EDIT</button><button type="button" disabled={busy} onclick={() => remove(event.id)}>REMOVE</button></div>{/if}</article>
+          <article><header><strong>{formatGameDate(event.event_date)}</strong> <span>{event.kind.toUpperCase()}</span> {#if gameDate}<small>{event.event_date === gameDate ? 'TODAY' : `IN ${gameDaysBetween(gameDate, event.event_date)} DAYS`}</small>{/if}</header><h2>{event.title}</h2>{#if event.note}<p>{event.note}</p>{/if}{#if gm.isGm}<div class="actions"><button type="button" onclick={() => edit(event)}>EDIT</button><button type="button" disabled={busy} onclick={() => remove(event.id)}>REMOVE</button></div>{/if}</article>
         {/each}
       </Panel>
-      {#if overdue.length}<Panel title="PAST / OVERDUE">{#each overdue as event (event.id)}<article><header><strong>DAY {event.day_number}</strong> <span>{event.kind.toUpperCase()}</span></header><h2>{event.title}</h2>{#if event.note}<p>{event.note}</p>{/if}{#if gm.isGm}<div class="actions"><button type="button" onclick={() => edit(event)}>EDIT</button><button type="button" disabled={busy} onclick={() => remove(event.id)}>REMOVE</button></div>{/if}</article>{/each}</Panel>{/if}
+      {#if overdue.length}<Panel title="PAST / OVERDUE">{#each overdue as event (event.id)}<article><header><strong>{formatGameDate(event.event_date)}</strong> <span>{event.kind.toUpperCase()}</span></header><h2>{event.title}</h2>{#if event.note}<p>{event.note}</p>{/if}{#if gm.isGm}<div class="actions"><button type="button" onclick={() => edit(event)}>EDIT</button><button type="button" disabled={busy} onclick={() => remove(event.id)}>REMOVE</button></div>{/if}</article>{/each}</Panel>{/if}
     </div>
   </div>
 {/if}
