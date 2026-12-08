@@ -24,6 +24,7 @@ interface Fake {
 	calls: string[];
 	offline: boolean;
 	playersUpload?: boolean;
+	areas?: unknown[];
 }
 
 async function setup(page: Page, role: 'gm' | 'player', fake: Fake) {
@@ -95,6 +96,7 @@ async function setup(page: Page, role: 'gm' | 'player', fake: Fake) {
 			}
 			return json([]);
 		}
+		if (path.endsWith('/rest/v1/map_areas')) return json(fake.areas ? { areas: fake.areas, revision: 1 } : []);
 		if (path.endsWith('/campaign_members')) return json([{ campaign_id: GAME, role }]);
 		if (path.endsWith('/campaigns')) return json([{ id: GAME, name: 'Home Game', is_public: false }]);
 		return json(path.includes('/auth/') ? {} : []);
@@ -119,6 +121,27 @@ async function setup(page: Page, role: 'gm' | 'player', fake: Fake) {
 }
 
 const fresh = (): Fake => ({ maps: [], files: new Map(), pinInserts: [], calls: [], offline: false });
+
+test('GM focuses a saved ward on an uploaded map, then returns to the source', async ({ page }) => {
+	const fake = fresh();
+	await setup(page, 'gm', fake);
+	const image = await pngOf(page, 400, 200);
+	const id = '33333333-3333-4333-8333-333333333333';
+	fake.maps.push({ id, name: 'Rooftops', width: 400, height: 200, active: true });
+	for (const size of ['full', 'small']) fake.files.set(`${GAME}/${id}/${size}`, { type: 'image/png', body: image });
+	fake.areas = [
+		{ id: 'north', name: 'North', kind: 'district', polygon: [[0, 0], [200, 0], [200, 200], [0, 200]], label: [100, 100] },
+		{ id: 'roof', name: 'Roof', kind: 'ward', parentId: 'north', polygon: [[50, 40], [130, 40], [130, 120], [50, 120]], label: [90, 80] }
+	];
+	await page.goto('/map');
+	await findPlace(page, 'North');
+	await page.getByRole('button', { name: 'FOCUS WARD' }).click();
+	await expect(page.getByLabel('Focused map area')).toContainText('FOCUSED WARD: Roof');
+	await expect(page.locator('.scene img')).toHaveAttribute('width', '400');
+	await page.getByRole('button', { name: 'BACK TO FULL MAP' }).click();
+	await expect(page.getByLabel('Focused map area')).toHaveCount(0);
+	await expect(page.getByLabel('Map zoom')).toHaveText('100%');
+});
 
 /** A real PNG, drawn in the page, as the "photo" the GM picks. */
 async function pngOf(page: Page, width: number, height: number): Promise<Buffer> {
