@@ -11,6 +11,7 @@ const post = (body: unknown, auth = 'Bearer user-jwt') =>
 	});
 function deps(over: Partial<DiscordDeps> = {}) {
 	return {
+		userOf: vi.fn(async (jwt: string) => (jwt === 'user-jwt' ? 'u1' : null)),
 		prepare: vi.fn(async () => rolled),
 		target: vi.fn(async () => HOOK),
 		finish: vi.fn(async () => {}),
@@ -20,11 +21,12 @@ function deps(over: Partial<DiscordDeps> = {}) {
 }
 
 describe('discord-post', () => {
-	it('checks as the caller, then posts with mentions off and records success', async () => {
+	it('verifies the caller, then posts with mentions off and records success', async () => {
 		const d = deps();
 		const res = await handle(post({ campaign: 'c1', kind: 'roll', source: 'r1' }), d);
 		expect(res.status).toBe(200);
-		expect(d.prepare).toHaveBeenCalledWith('Bearer user-jwt', 'c1', 'roll', 'r1');
+		expect(d.userOf).toHaveBeenCalledWith('user-jwt');
+		expect(d.prepare).toHaveBeenCalledWith('u1', 'c1', 'roll', 'r1');
 		expect(d.send).toHaveBeenCalledWith(HOOK, {
 			username: 'Cybrdek', content: '🎲 **Kai** rolled **Handgun**: **17**  (7 + 10)', allowed_mentions: { parse: [] }
 		});
@@ -56,6 +58,9 @@ describe('discord-post', () => {
 
 	it('needs a signed-in caller and a well-formed request', async () => {
 		expect((await handle(post({ campaign: 'c1', kind: 'test' }, ''), deps())).status).toBe(401);
+		const forged = deps();
+		expect((await handle(post({ campaign: 'c1', kind: 'test' }, 'Bearer forged'), forged)).status).toBe(401);
+		expect(forged.prepare).not.toHaveBeenCalled();
 		expect((await handle(post('not json'), deps())).status).toBe(400);
 		expect((await handle(post({ campaign: 'c1', kind: 'everyone' }), deps())).status).toBe(400);
 		expect((await handle(new Request('https://x/', { method: 'GET' }), deps())).status).toBe(405);
@@ -70,5 +75,8 @@ describe('message text', () => {
 		expect(message({ delivery: 'd', kind: 'test', campaign: 'Table' }).content).toBe(
 			'Cybrdek is connected to **Table**. Rolls shared from the app will show up here.');
 		expect(message({ ...rolled, result: { rolls: [3, 4], modifier: -2, total: 5 } }).content).toContain('(3, 4 − 2)');
+		// Dice are numbers only, even if something else got into a stored roll.
+		const odd = { rolls: ['**bold**', '[click](https://example.com)', 5], modifier: '@everyone', total: '[x](y)' } as never;
+		expect(message({ ...rolled, result: odd }).content).toBe('🎲 **Kai** rolled **Handgun**: **?**  (?, ?, 5)');
 	});
 });

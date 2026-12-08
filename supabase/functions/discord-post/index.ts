@@ -1,5 +1,4 @@
-// Edge Function (Deno). Supabase provides SUPABASE_URL, SUPABASE_ANON_KEY and
-// the service role key to every function; none of them are in this repo.
+// Edge Function (Deno). Supabase provides SUPABASE_URL and the service role key to every function; none of them are in this repo.
 import { createClient } from 'npm:@supabase/supabase-js@2.118.0';
 import { handle } from './handler.ts';
 
@@ -10,13 +9,13 @@ const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
 
 Deno.serve((req) =>
 	handle(req, {
-		async prepare(authorization, campaign, kind, source) {
-			// As the caller, so auth.uid() and their membership decide.
-			const caller = createClient(url, Deno.env.get('SUPABASE_ANON_KEY')!, {
-				auth: { persistSession: false, autoRefreshToken: false },
-				global: { headers: { Authorization: authorization } }
-			});
-			const { data, error } = await caller.rpc('discord_prepare', { campaign, kind, source });
+		async userOf(jwt) {
+			// Checked with Supabase Auth, so an expired or forged token gets nobody.
+			const { data, error } = await admin.auth.getUser(jwt);
+			return error ? null : (data.user?.id ?? null);
+		},
+		async prepare(user, campaign, kind, source) {
+			const { data, error } = await admin.rpc('discord_prepare', { caller: user, campaign, kind, source });
 			if (error) throw error;
 			return data;
 		},

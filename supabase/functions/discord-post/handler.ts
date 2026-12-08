@@ -1,6 +1,7 @@
 // Post to a campaign's Discord (#86). Pure, so Vitest can test it; index.ts
-// wires in Supabase. The database decides who may post what (discord_prepare,
-// run as the caller); only then is the secret webhook looked up and used.
+// wires in Supabase. The caller's JWT is verified here, then the database
+// decides whether that user may post this (discord_prepare, which browsers
+// can't call); only then is the secret webhook looked up and used.
 
 export interface Prepared {
 	delivery: string;
@@ -13,8 +14,10 @@ export interface Prepared {
 }
 
 export interface DiscordDeps {
-	/** As the caller (their JWT): checks and records the post. Throws { code } if refused. */
-	prepare(authorization: string, campaign: string, kind: string, source: string | null): Promise<Prepared>;
+	/** The signed-in user the JWT belongs to, or null if it isn't valid. */
+	userOf(jwt: string): Promise<string | null>;
+	/** Service role, for that user: checks and records the post. Throws { code } if refused. */
+	prepare(user: string, campaign: string, kind: string, source: string | null): Promise<Prepared>;
 	/** Service role: the webhook URL for a waiting delivery, or null. */
 	target(delivery: string): Promise<string | null>;
 	finish(delivery: string, ok: boolean, http: number): Promise<void>;
@@ -64,9 +67,12 @@ export function plain(text: string, max = 200): string {
 export function message(p: Prepared): { username: string; content: string; allowed_mentions: { parse: never[] } } {
 	let content: string;
 	if (p.kind === 'roll' && p.result) {
-		const mod = p.result.modifier ? ` ${p.result.modifier > 0 ? '+' : '−'} ${Math.abs(p.result.modifier)}` : '';
-		content = `🎲 **${plain(p.roller ?? 'Player', 80)}** rolled **${plain(p.label ?? 'a roll')}**: **${p.result.total}**` +
-			`  (${p.result.rolls.join(', ')}${mod})`;
+		// The database only passes whole numbers, and this keeps it that way.
+		const num = (n: unknown) => (typeof n === 'number' && Number.isInteger(n) ? String(n) : '?');
+		const mod = typeof p.result.modifier === 'number' && Number.isInteger(p.result.modifier) && p.result.modifier
+			? ` ${p.result.modifier > 0 ? '+' : '−'} ${Math.abs(p.result.modifier)}` : '';
+		content = `🎲 **${plain(p.roller ?? 'Player', 80)}** rolled **${plain(p.label ?? 'a roll')}**: **${num(p.result.total)}**` +
+			`  (${p.result.rolls.map(num).join(', ')}${mod})`;
 	} else {
 		content = `Cybrdek is connected to **${plain(p.campaign, 80)}**. Rolls shared from the app will show up here.`;
 	}
@@ -76,8 +82,8 @@ export function message(p: Prepared): { username: string; content: string; allow
 export async function handle(req: Request, deps: DiscordDeps): Promise<Response> {
 	if (req.method === 'OPTIONS') return reply(204);
 	if (req.method !== 'POST') return reply(405, { error: 'POST only.' });
-	const authorization = req.headers.get('Authorization') ?? '';
-	if (!/^Bearer \S+$/.test(authorization)) return reply(401, { error: MESSAGES.signIn });
+	const jwt = /^Bearer (\S+)$/.exec(req.headers.get('Authorization') ?? '')?.[1];
+	if (!jwt) return reply(401, { error: MESSAGES.signIn });
 
 	let body: Record<string, unknown>;
 	try {
@@ -91,7 +97,9 @@ export async function handle(req: Request, deps: DiscordDeps): Promise<Response>
 
 	let prepared: Prepared;
 	try {
-		prepared = await deps.prepare(authorization, campaign, kind, (source as string | null | undefined) ?? null);
+		const user = await deps.userOf(jwt);
+		if (!user) return reply(401, { error: MESSAGES.signIn });
+		prepared = await deps.prepare(user, campaign, kind, (source as string | null | undefined) ?? null);
 	} catch (e) {
 		const [status, error] = REFUSALS[(e as { code?: string })?.code ?? ''] ?? [500, MESSAGES.failed];
 		return reply(status, { error });

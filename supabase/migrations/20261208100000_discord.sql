@@ -73,16 +73,20 @@ language sql stable security definer set search_path = '' as $$
 	select public.is_campaign_member(campaign) and exists (select 1 from public.campaign_discord d where d.campaign_id = campaign);
 $$;
 
--- Step 1, as the signed-in caller: check they may post this, rate-limit,
--- record the delivery and return what to say. Never returns the URL.
-create function public.discord_prepare(campaign uuid, kind text, source text default null)
+-- Step 1, Edge Function only, for the user it verified from their JWT: check
+-- they may post this, rate-limit, record the delivery and return what to say.
+-- Never returns the URL. Browsers can't call it, so every delivery it records
+-- is one the Edge Function is about to send and settle.
+create function public.discord_prepare(caller uuid, campaign uuid, kind text, source text default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
 	roll public.campaign_rolls;
 	made uuid;
 	title text;
+	member_role text;
 begin
-	if auth.uid() is null or not public.is_campaign_member(campaign) then
+	select m.role into member_role from public.campaign_members m where m.campaign_id = campaign and m.user_id = caller;
+	if caller is null or member_role is null then
 		raise exception 'Join that campaign first' using errcode = '42501';
 	end if;
 	if not exists (select 1 from public.campaign_discord d where d.campaign_id = campaign) then
@@ -97,10 +101,10 @@ begin
 	select c.name into title from public.campaigns c where c.id = campaign;
 
 	if kind = 'test' then
-		if not public.is_campaign_gm(campaign) then
+		if member_role <> 'gm' then
 			raise exception 'Only the GM can send a test' using errcode = '42501';
 		end if;
-		insert into public.discord_deliveries (campaign_id, kind, requested_by) values (campaign, 'test', auth.uid())
+		insert into public.discord_deliveries (campaign_id, kind, requested_by) values (campaign, 'test', caller)
 		returning id into made;
 		return jsonb_build_object('delivery', made, 'kind', 'test', 'campaign', title);
 	end if;
@@ -109,20 +113,36 @@ begin
 		-- Only your own roll, only one everyone at the table can already see.
 		select * into roll from public.campaign_rolls r
 		where source ~ '^[0-9a-f-]{36}$' and r.id = source::uuid and r.campaign_id = campaign
-			and r.user_id = auth.uid() and not r.hidden;
+			and r.user_id = caller and not r.hidden;
 		if roll.id is null then
 			raise exception 'You can only post your own shared rolls' using errcode = 'P0002';
 		end if;
+		-- Only dice numbers go to Discord: whole numbers in a short list.
+		if jsonb_typeof(roll.result -> 'rolls') is distinct from 'array'
+			or jsonb_array_length(roll.result -> 'rolls') not between 1 and 200
+			or exists (select 1 from jsonb_array_elements(roll.result -> 'rolls') n
+				where jsonb_typeof(n) <> 'number' or (n #>> '{}') !~ '^-?\d{1,4}$')
+			or jsonb_typeof(roll.result -> 'total') is distinct from 'number' or (roll.result ->> 'total') !~ '^-?\d{1,6}$'
+			or (roll.result ? 'modifier' and ((roll.result ->> 'modifier') !~ '^-?\d{1,6}$'
+				or jsonb_typeof(roll.result -> 'modifier') <> 'number')) then
+			raise exception 'That roll cannot be posted' using errcode = '22023';
+		end if;
+		-- A failed post can be tried again, and so can one stuck sending: the
+		-- Edge Function settles every post within seconds, so after two
+		-- minutes it crashed.
 		delete from public.discord_deliveries d
-		where d.campaign_id = campaign and d.kind = 'roll' and d.source_id = source and d.status = 'failed';
+		where d.campaign_id = campaign and d.kind = 'roll' and d.source_id = source
+			and (d.status = 'failed' or (d.status = 'sending' and d.requested_at < now() - interval '2 minutes'));
 		insert into public.discord_deliveries (campaign_id, kind, source_id, requested_by)
-		values (campaign, 'roll', source, auth.uid())
+		values (campaign, 'roll', source, caller)
 		on conflict do nothing returning id into made;
 		if made is null then
 			raise exception 'That roll is already on Discord' using errcode = 'P0007';
 		end if;
 		return jsonb_build_object('delivery', made, 'kind', 'roll', 'campaign', title,
-			'roller', roll.roller_name, 'label', roll.label, 'rollKind', roll.kind, 'result', roll.result);
+			'roller', roll.roller_name, 'label', roll.label, 'rollKind', roll.kind,
+			'result', jsonb_build_object('rolls', roll.result -> 'rolls', 'total', roll.result -> 'total',
+				'modifier', coalesce(roll.result -> 'modifier', '0'::jsonb)));
 	end if;
 
 	raise exception 'Unknown post' using errcode = '22023';
@@ -145,12 +165,13 @@ returns void language sql security definer set search_path = '' as $$
 $$;
 
 revoke all on function public.set_discord_webhook(uuid, text), public.discord_status(uuid), public.discord_enabled(uuid),
-	public.discord_prepare(uuid, text, text), public.discord_target(uuid), public.discord_finish(uuid, boolean, integer)
+	public.discord_prepare(uuid, uuid, text, text), public.discord_target(uuid), public.discord_finish(uuid, boolean, integer)
 from public, anon, authenticated;
-grant execute on function public.set_discord_webhook(uuid, text), public.discord_status(uuid), public.discord_enabled(uuid),
-	public.discord_prepare(uuid, text, text) to authenticated;
+grant execute on function public.set_discord_webhook(uuid, text), public.discord_status(uuid), public.discord_enabled(uuid)
+	to authenticated;
 do $$ begin
 	if exists (select 1 from pg_roles where rolname = 'service_role') then
-		grant execute on function public.discord_target(uuid), public.discord_finish(uuid, boolean, integer) to service_role;
+		grant execute on function public.discord_prepare(uuid, uuid, text, text), public.discord_target(uuid),
+			public.discord_finish(uuid, boolean, integer) to service_role;
 	end if;
 end $$;

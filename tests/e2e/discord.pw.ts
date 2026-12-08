@@ -59,7 +59,7 @@ test('the GM connects Discord; the URL is never shown again', async ({ page }) =
 	expect(state.saved).toEqual([]);
 	await panel.getByLabel('Discord webhook URL').fill(HOOK);
 	await panel.getByRole('button', { name: 'CONNECT' }).click();
-	await expect(panel.getByText('CONNECTED')).toBeVisible();
+	await expect(panel.getByText('CONNECTED', { exact: true })).toBeVisible();
 	await expect(panel).toContainText('webhook …1234');
 	await expect(panel.getByLabel('Discord webhook URL')).toHaveValue('');
 	expect(await page.content()).not.toContain('abcdefghijklmnopqrstuvwxyz');

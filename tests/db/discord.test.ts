@@ -27,10 +27,12 @@ async function as(user: string | null | 'service', sql: string, params: unknown[
 }
 
 const connect = (user: string | null, url: string | null) => as(user, 'select public.set_discord_webhook($1, $2)', [campaign, url]);
+// The Edge Function calls this as the service role, for the user it verified.
 const prepare = (user: string | null, kind: string, source: string | null = null) =>
-	as(user, 'select public.discord_prepare($1, $2, $3) as p', [campaign, kind, source]);
-const roll = (user: string, id: string, hidden = false) => as(user, `insert into public.campaign_rolls (id, campaign_id, user_id, rolled_at, label, kind, result, hidden)
-	values ($1, $2, $3, now(), 'Handgun', 'skill', '{"rolls":[7],"modifier":10,"total":17}', $4)`, [id, campaign, user, hidden]);
+	as('service', 'select public.discord_prepare($1, $2, $3, $4) as p', [user, campaign, kind, source]);
+const roll = (user: string, id: string, hidden = false, result = '{"rolls":[7],"modifier":10,"total":17}') =>
+	as(user, `insert into public.campaign_rolls (id, campaign_id, user_id, rolled_at, label, kind, result, hidden)
+	values ($1, $2, $3, now(), 'Handgun', 'skill', $5::jsonb, $4)`, [id, campaign, user, hidden, result]);
 const R1 = '30000000-0000-4000-8000-000000000001';
 const R2 = '30000000-0000-4000-8000-000000000002';
 const R3 = '30000000-0000-4000-8000-000000000003';
@@ -109,6 +111,27 @@ it('posts only your own visible roll, once (a failed post can be retried)', asyn
 	expect((await prepare(PLAYER, 'roll', R1)).error).toBe('P0007');
 	expect((await as(PLAYER, 'select count(*)::int as n from public.discord_deliveries')).rows).toEqual([{ n: 1 }]);
 	expect((await as(OTHER, 'select count(*)::int as n from public.discord_deliveries')).rows).toEqual([{ n: 0 }]);
+});
+
+it('cannot be prepared from a browser, so nothing can be left stuck or eat the rate limit', async () => {
+	for (const user of [GM, PLAYER, null]) {
+		expect((await as(user, 'select public.discord_prepare($1, $2, $3, $4)', [user, campaign, 'test', null])).error).toBe('42501');
+	}
+});
+
+it('lets a roll whose post crashed be posted again after two minutes', async () => {
+	const R4 = '30000000-0000-4000-8000-000000000004';
+	await roll(PLAYER, R4);
+	expect((await prepare(PLAYER, 'roll', R4)).error).toBeNull(); // the function dies before finishing
+	expect((await prepare(PLAYER, 'roll', R4)).error).toBe('P0007'); // maybe still sending
+	await db.exec(`update public.discord_deliveries set requested_at = now() - interval '3 minutes' where source_id = '${R4}'`);
+	expect((await prepare(PLAYER, 'roll', R4)).error).toBeNull();
+});
+
+it('posts only dice numbers, never text smuggled into a roll', async () => {
+	const R5 = '30000000-0000-4000-8000-000000000005';
+	await roll(PLAYER, R5, false, '{"rolls":["**bold**","[click](https://example.com)"],"modifier":0,"total":3}');
+	expect((await prepare(PLAYER, 'roll', R5)).error).toBe('22023');
 });
 
 it('rate-limits a campaign to 20 posts in 10 minutes', async () => {
