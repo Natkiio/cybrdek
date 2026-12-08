@@ -28,3 +28,21 @@ test('a player sees districts but no focus controls', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'FOCUS DISTRICT' })).toHaveCount(0);
   await expect(page.getByLabel('Focused map area')).toHaveCount(0);
 });
+
+test('a GM can open a place pin while focused on its district', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signedIn(page.context(), 'gm');
+  await page.route(/supabase\.co\/rest\/v1\/rpc\/is_campaign_gm/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: 'true' }));
+  await page.route(/supabase\.co\/rest\/v1\/map_pins/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([
+      { id: 'ridge-cache', x: 1050, y: 390, label: 'Ridge Cache', lore_entry_id: null, visible: true, category: 'other' }
+    ]) }));
+  await page.goto('/map');
+  await findPlace(page, 'West Ridge');
+  await page.getByRole('button', { name: 'FOCUS DISTRICT' }).click();
+  await expect(page.getByLabel('Focused map area')).toContainText('West Ridge');
+  await page.locator('g.pin').click();
+  await expect(page.getByLabel('Selected place')).toContainText('Ridge Cache');
+  await expect(page.getByLabel('Focused map area')).toBeVisible();
+});

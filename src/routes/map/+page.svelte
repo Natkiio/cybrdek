@@ -518,9 +518,9 @@
 		<CityMap map={currentMap} areas={districts} immersive selectionPopup={false}
 			outlines={outlines || !!focusedArea} focus={focusedArea ? { area: focusedArea } : mapFocus} bind:selectedId={selectedDistrictId}
 			onselect={(area) => {
+				if (focusedAreaId) return;
 				selectedPinId = undefined;
 				selectedPartyId = undefined;
-				if (focusedAreaId) return;
 				// Districts are what you tap; a ward selects its district (the card lists its wards).
 				focusWardId = area?.kind === 'ward' ? area.id : undefined;
 				if (area?.kind === 'ward' && area.parentId) selectedDistrictId = area.parentId;
@@ -533,7 +533,7 @@
 				<button type="button" onclick={leaveFocus}>BACK TO FULL MAP</button>
 			</div>
 		{/if}
-		{#if !focusedArea && !draft && !partyDraft && tapMode === 'none' && !editingAreas}
+		{#if !draft && !partyDraft && tapMode === 'none' && !editingAreas}
 			{#if selectedParty && layer === 'party'}
 				<aside class="selection pin-card" aria-label="Selected party pin" aria-live="polite">
 					<button class="close" type="button" aria-label="Close party pin card" onclick={() => selectedPartyId = undefined}>×</button>
@@ -558,7 +558,7 @@
 						{#if gm.isGm}<button type="button" onclick={() => editPin(selectedPin)}>EDIT PIN</button>{/if}
 					</div>
 				</aside>
-			{:else if menuPlaces}
+			{:else if menuPlaces && !focusedArea}
 				<aside class="selection" aria-label="Selected district" aria-live="polite">
 					<DistrictMenu places={menuPlaces} {focusWardId}
 						{selectedPinId} isGm={gm.isGm} loreFor={loreForArea} pinLore={(pin) => pinLore(pin, entries)} onpick={openPin}
