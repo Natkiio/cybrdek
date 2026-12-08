@@ -1,6 +1,7 @@
 <script lang="ts">
 	import MyCharacterPanel from '#lib/components/campaigns/MyCharacterPanel.svelte';
 	import PartyPanel from '#lib/components/campaigns/PartyPanel.svelte';
+	import SessionScheduler from '#lib/components/campaigns/SessionScheduler.svelte';
 	import MessageComposer from '#lib/components/messages/MessageComposer.svelte';
 	import DiscordPanel from '#lib/components/campaigns/DiscordPanel.svelte';
 	import Panel from '#lib/components/Panel.svelte';
@@ -126,6 +127,7 @@
 		{ href: '/map', icon: '▦', label: 'MAP' },
 		{ href: '/lore', icon: '≡', label: 'LORE' },
 		{ href: '/campaigns/party', icon: '◉', label: 'PARTY' },
+		{ href: '/campaigns/stash', icon: '¤', label: 'STASH' },
 		{ href: '/messages', icon: '✉', label: 'MESSAGES' }
 	];
 
@@ -164,6 +166,7 @@
 	{#if wide || view === 'this'}
 		<div class="col">
 			{#if here === 'gm'}
+				{#key `${gm.userId}:${campaign.id}`}<SessionScheduler campaignId={campaign.id} />{/key}
 				<Panel title="RUN THE GAME">
 					<nav class="tools" aria-label="Game tools">
 						{#each TOOLS as t (t.href)}
@@ -192,6 +195,7 @@
 				{#key `${gm.userId}:${campaign.id}`}
 					<MyCharacterPanel userId={gm.userId} campaignId={campaign.id} campaignName={campaign.name} />
 				{/key}
+				<p><a class="action-link" href="/campaigns/stash">PARTY STASH →</a></p>
 			{/if}
 
 			{#if gm.userId && displayName !== null}

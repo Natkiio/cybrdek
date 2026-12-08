@@ -157,9 +157,11 @@
 			{/each}
 		</ul>
 	{/if}
+	<p class="stash-link"><a href="/campaigns/stash">PARTY STASH →</a></p>
 </Panel>
 
 <style>
+	.stash-link { margin: 0.75rem 0 0; font-size: 0.8rem; }
 	.balance {
 		display: flex;
 		align-items: baseline;
