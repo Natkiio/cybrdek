@@ -193,6 +193,10 @@ describe('player map pins (#69)', () => {
 		expect((await as(SECOND, 'select id from public.player_map_pins where id=$1', [linked])).rows).toEqual([{ id: linked }]);
 		await as(GM, `update public.lore_entries set visible=false where id=$1`, [visible]);
 		expect((await as(SECOND, 'select id from public.player_map_pins where id=$1', [linked])).rows).toEqual([]);
+		expect((await as(PLAYER, 'select id from public.player_map_pins where id=$1', [linked])).rows).toEqual([{ id: linked }]);
+		expect((await as(PLAYER, 'update public.player_map_pins set x=2 where id=$1', [linked])).error).toBeNull();
+		expect((await as(PLAYER, 'update public.player_map_pins set lore_entry_id=null where id=$1', [linked])).error).toBeNull();
+		expect((await as(SECOND, 'select id from public.player_map_pins where id=$1', [linked])).rows).toEqual([{ id: linked }]);
 	});
 
 	it('GM switch blocks player reads and writes in the database, then restores them', async () => {

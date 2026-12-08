@@ -40,7 +40,9 @@ begin
   if new.map_id is null and new.campaign_id <> '00000000-0000-4000-8000-000000000001'::uuid then
     raise exception 'That campaign needs an uploaded map.' using errcode = '23514';
   end if;
-  if new.lore_entry_id is not null and not exists (
+  if new.lore_entry_id is not null
+    and (tg_op = 'INSERT' or new.lore_entry_id is distinct from old.lore_entry_id)
+    and not exists (
     select 1 from public.lore_entries e where e.id = new.lore_entry_id
       and e.campaign_id = new.campaign_id and e.visible
   ) then
@@ -55,7 +57,8 @@ revoke all on function public.check_player_pin_link() from public, anon, authent
 
 alter table public.player_map_pins enable row level security;
 create policy "Players share party pins" on public.player_map_pins for select to authenticated
-  using (public.can_use_player_pins(campaign_id) and (lore_entry_id is null or exists (
+  using (public.can_use_player_pins(campaign_id) and (author_id = (select auth.uid())
+    or lore_entry_id is null or exists (
     select 1 from public.lore_entries e where e.id = lore_entry_id
       and e.campaign_id = player_map_pins.campaign_id and e.visible
   )));
