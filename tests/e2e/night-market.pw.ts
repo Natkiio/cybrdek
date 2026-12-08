@@ -110,7 +110,7 @@ test('a closed shop shows its stock but cannot sell', async ({ page }) => {
 	await findPlace(page, "Pyro's Pawn");
 	await page.getByLabel('Selected place').getByRole('button', { name: '[ SHOP ]' }).click();
 	const shop = page.getByRole('dialog', { name: "Pyro's Pawn" });
-	await expect(shop.getByText('CLOSED', { exact: true })).toBeVisible();
+	await expect(shop.locator('.sign')).toHaveText('CLOSED');
 	await expect(shop.getByRole('button', { name: 'Buy Heavy Pistol' })).toBeDisabled();
 });
 

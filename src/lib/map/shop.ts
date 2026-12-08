@@ -2,6 +2,7 @@
 // database checks everything (visibility, open/closed, price, cash); this file
 // only asks it and builds the stock items the GM adds.
 import { supabase } from '#lib/supabase/client.ts';
+import { call } from '#lib/campaigns/stash.ts';
 import {
 	ARMOR_TYPES, WEAPON_TYPES, armorFromType, validateGear, weaponFromType, type ArmorLocation, type GearItem
 } from '#lib/rulesets/red/gear.ts';
@@ -59,6 +60,7 @@ export function buyError(error: { code?: string; message?: string } | null): str
 		case 'P0002': return 'That is no longer for sale.';
 		case 'P0003': return 'The shop is closed.';
 		case 'P0004': return 'Sold out.';
+		case '23505': return 'That purchase already went through.';
 		case '42501': return error.message?.includes('campaign') ? `${error.message}.` : 'That character can’t buy here.';
 		default: return 'Buying needs a connection. Try again.';
 	}
@@ -110,8 +112,5 @@ export async function removeStock(id: string) {
 }
 
 /** One sale. The server takes the price off the character in the cloud. */
-export async function buy(stockId: string, characterId: string, today: string): Promise<Result<number>> {
-	const { data, error } = await supabase().rpc('buy_from_shop', { stock: stockId, character_id: characterId, today })
-		.abortSignal(AbortSignal.timeout(TIMEOUT_MS));
-	return error ? { ok: false, error: buyError(error) } : { ok: true, value: Number(data) };
-}
+export const buy = (stockId: string, characterId: string, today: string) =>
+	call<number>('buy_from_shop', { stock: stockId, character_id: characterId, today }, buyError);

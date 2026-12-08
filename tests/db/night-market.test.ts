@@ -144,6 +144,21 @@ it('refuses without enough eb, when sold out, and for someone else\'s or an outs
 	expect((await as(PLAYER, `select quantity from public.shop_stock where id = $1`, [id])).rows).toEqual([{ quantity: null }]);
 });
 
+it('buys once when the same purchase is sent again after a lost reply', async () => {
+	const id = (await as(PLAYER, `select id from public.shop_stock where name = 'Heavy Pistol'`)).rows[0].id;
+	const op = crypto.randomUUID();
+	const again = () => as(PLAYER, `select public.buy_from_shop($1, 'rook', '2045-03-08', $2) as stamp`, [id, op]);
+	const first = await again();
+	expect(first.error).toBeNull();
+	expect(Number((await again()).rows[0].stamp)).toBe(Number(first.rows[0].stamp));
+	expect((await rookNow()).data.extra.eb).toBe(130);
+});
+
+it('answers is_shop_pin only for the GM, so hidden pins cannot be probed', async () => {
+	expect((await as(PLAYER, 'select public.is_shop_pin($1, $2) as yes', [hidden, campaign])).rows).toEqual([{ yes: false }]);
+	expect((await as(GM, 'select public.is_shop_pin($1, $2) as yes', [hidden, campaign])).rows).toEqual([{ yes: true }]);
+});
+
 it('takes a character out of a campaign it no longer plays in', async () => {
 	const id = (await as(PLAYER, `select id from public.shop_stock where name = 'Heavy Pistol'`)).rows[0].id;
 	await as(PLAYER, 'select public.set_character_campaign($1, null)', ['rook']);

@@ -21,10 +21,12 @@ create table public.shop_stock (
 );
 create index shop_stock_pin on public.shop_stock (pin_id, created_at);
 
--- The stock belongs to a shop pin in the same campaign.
+-- The stock belongs to a shop pin in the same campaign. Only that campaign's
+-- GM gets an answer, so nobody can probe for hidden pins with it.
 create function public.is_shop_pin(pin uuid, campaign uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
-	select exists (select 1 from public.map_pins p where p.id = pin and p.campaign_id = campaign and p.category = 'shop');
+	select public.is_campaign_gm(campaign)
+		and exists (select 1 from public.map_pins p where p.id = pin and p.campaign_id = campaign and p.category = 'shop');
 $$;
 
 alter table public.shop_stock enable row level security;
@@ -51,8 +53,9 @@ alter table public.party_ledger add constraint party_ledger_action_check
 	check (action in ('put_eb', 'take_eb', 'put_item', 'take_item', 'add_loot', 'remove_item', 'correct_eb', 'buy'));
 
 -- Buy one of a stock line for one of your characters. The sheet changes in
--- the cloud with #76's helpers; the device syncs before and after.
-create function public.buy_from_shop(stock uuid, character_id text, today text default null)
+-- the cloud with #76's helpers; the device syncs before and after. A retry
+-- under the same op id (after a lost reply) is not bought twice.
+create function public.buy_from_shop(stock uuid, character_id text, today text default null, op uuid default null)
 returns bigint language plpgsql security definer set search_path = '' as $$
 declare
 	line public.shop_stock;
@@ -64,6 +67,9 @@ declare
 begin
 	if auth.uid() is null then
 		raise exception 'Sign in first' using errcode = '42501';
+	end if;
+	if public.stash_replayed(op) then
+		return (select c.updated_at from public.characters c where c.user_id = auth.uid() and c.id = character_id);
 	end if;
 	select * into line from public.shop_stock where id = stock for update;
 	if line.id is not null then
@@ -91,14 +97,14 @@ begin
 	stamp := public.save_sheet_change(sheet, cash - line.price,
 		public.sheet_gear(sheet.data) || jsonb_build_array(public.gear_for_sheet(line.item)), 'Bought ' || line.name, today);
 	update public.shop_stock set quantity = quantity - 1 where id = line.id and quantity is not null;
-	insert into public.party_ledger (campaign_id, actor, actor_name, character_name, action, amount, item_name, note)
+	insert into public.party_ledger (campaign_id, actor, actor_name, character_name, action, amount, item_name, note, op)
 	values (pin.campaign_id, auth.uid(), who, left(sheet.data ->> 'name', 80), 'buy', -line.price, line.name,
-		left('at ' || pin.label, 120));
+		left('at ' || pin.label, 120), op);
 	return stamp;
 end;
 $$;
 
-revoke all on function public.is_shop_pin(uuid, uuid), public.buy_from_shop(uuid, text, text) from public, anon, authenticated;
+revoke all on function public.is_shop_pin(uuid, uuid), public.buy_from_shop(uuid, text, text, uuid) from public, anon, authenticated;
 -- valid_gear_item runs inside the stock table's CHECK as the GM, so it needs a grant too.
 grant execute on function public.valid_gear_item(jsonb), public.is_shop_pin(uuid, uuid),
-	public.buy_from_shop(uuid, text, text) to authenticated;
+	public.buy_from_shop(uuid, text, text, uuid) to authenticated;
