@@ -126,6 +126,7 @@
 		{ href: '/map', icon: '▦', label: 'MAP' },
 		{ href: '/lore', icon: '≡', label: 'LORE' },
 		{ href: '/campaigns/party', icon: '◉', label: 'PARTY' },
+		{ href: '/campaigns/stash', icon: '¤', label: 'STASH' },
 		{ href: '/messages', icon: '✉', label: 'MESSAGES' }
 	];
 
@@ -192,6 +193,7 @@
 				{#key `${gm.userId}:${campaign.id}`}
 					<MyCharacterPanel userId={gm.userId} campaignId={campaign.id} campaignName={campaign.name} />
 				{/key}
+				<p><a class="action-link" href="/campaigns/stash">PARTY STASH →</a></p>
 			{/if}
 
 			{#if gm.userId && displayName !== null}
