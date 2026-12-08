@@ -14,7 +14,7 @@ test('local PDF survives offline reload, uses cached worker, searches/navigates 
 		await navigator.serviceWorker.ready;
 		if (!navigator.serviceWorker.controller) await new Promise<void>((resolve) => navigator.serviceWorker.addEventListener('controllerchange', () => resolve(), { once: true }));
 	});
-	await page.getByLabel('CHOOSE PDF').setInputFiles(fixture);
+	await page.getByLabel('Load rulebook PDF').setInputFiles(fixture);
 	await expect(page.getByText('fictional-manual.pdf · 3 PDF pages')).toBeVisible();
 	await expect(page.locator('.viewport')).toHaveAttribute('aria-busy', 'false');
 	await expect(page.locator('canvas')).toBeVisible();
@@ -26,7 +26,7 @@ test('local PDF survives offline reload, uses cached worker, searches/navigates 
 	await expect(page.locator('pre')).toContainText('Clockwork otters');
 
 	// A bad replacement must not erase a good stored book or its index.
-	await page.getByLabel('REPLACE PDF').setInputFiles({ name: 'invalid.pdf', mimeType: 'application/pdf', buffer: Buffer.from('not a pdf') });
+	await page.getByLabel('Replace rulebook PDF').setInputFiles({ name: 'invalid.pdf', mimeType: 'application/pdf', buffer: Buffer.from('not a pdf') });
 	await expect(page.getByRole('alert')).toContainText('previous book is unchanged');
 	await expect(page.getByText('fictional-manual.pdf · 3 PDF pages')).toBeVisible();
 
@@ -65,9 +65,9 @@ test('local PDF survives offline reload, uses cached worker, searches/navigates 
 	await page.screenshot({ path: testInfo.outputPath('rulebook-mobile.png'), fullPage: true });
 	await page.getByRole('button', { name: 'REMOVE STORED BOOK' }).click();
 	await page.getByRole('button', { name: 'YES, REMOVE' }).click();
-	await expect(page.getByLabel('CHOOSE PDF')).toBeVisible();
+	await expect(page.getByLabel('Load rulebook PDF')).toBeVisible();
 	await page.reload();
-	await expect(page.getByLabel('CHOOSE PDF')).toBeEnabled();
+	await expect(page.getByLabel('Load rulebook PDF')).toBeEnabled();
 	await expect(page.locator('canvas')).toHaveCount(0);
 	const origin = new URL(page.url()).origin;
 	expect(requests.every(({ url, method }) => method === 'GET' && (url.startsWith(`${origin}/`) || url.startsWith('data:') || url.startsWith('blob:')))).toBe(true);
