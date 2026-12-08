@@ -47,5 +47,6 @@ export async function postToDiscord(campaignId: string, kind: 'test' | 'roll', s
 	} catch {
 		// fall through
 	}
-	return 'Could not reach Discord. Check your connection.';
+	// No answer: the post may have reached Discord before the reply was lost.
+	return 'No reply, so it may already be on Discord. Check the channel before posting again.';
 }

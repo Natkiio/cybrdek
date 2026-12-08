@@ -36,7 +36,7 @@ export const MESSAGES = {
 	signIn: 'Sign in first.',
 	notAllowed: "You can't post that.",
 	notConnected: 'Discord is not connected for this campaign.',
-	already: 'That roll is already on Discord.',
+	already: 'That roll is on Discord already, or still being posted. Check the channel.',
 	notFound: 'You can only post your own shared rolls.',
 	tooMany: 'Too many posts. Wait a few minutes.',
 	discordFailed: "Discord didn't take the post. Check the webhook still exists.",
