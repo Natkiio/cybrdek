@@ -125,6 +125,7 @@
 		{ href: '/combat', icon: '⚔', label: 'COMBAT' },
 		{ href: '/net', icon: '◆', label: 'NET' },
 		{ href: '/map', icon: '▦', label: 'MAP' },
+		{ href: '/vtt', icon: '▣', label: 'BATTLE' },
 		{ href: '/lore', icon: '≡', label: 'LORE' },
 		{ href: '/campaigns/party', icon: '◉', label: 'PARTY' },
 		{ href: '/campaigns/stash', icon: '¤', label: 'STASH' },
@@ -198,6 +199,7 @@
 					<MyCharacterPanel userId={gm.userId} campaignId={campaign.id} campaignName={campaign.name} />
 				{/key}
 				<p><a class="action-link" href="/campaigns/stash">PARTY STASH →</a></p>
+				<p><a class="action-link" href="/vtt">BATTLE TABLE →</a></p>
 			{/if}
 
 			{#if gm.userId && displayName !== null}
