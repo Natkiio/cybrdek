@@ -153,6 +153,59 @@ describe('pins on a map', () => {
 	});
 });
 
+describe('player map pins (#69)', () => {
+	const SECOND = '10000000-0000-4000-8000-000000000005';
+	let map = '';
+	let pin = '';
+	beforeAll(async () => {
+		await db.exec(`insert into auth.users (id, email) values ('${SECOND}', 'second@example.com')`);
+		const code = (await as(GM, `select code from public.campaign_invites where campaign_id = $1`, [home])).rows[0].code;
+		await as(SECOND, 'select public.join_campaign($1)', [code]);
+		map = (await as(GM, `select id from public.campaign_maps where campaign_id = $1 and name = 'Docks'`, [home])).rows[0].id as string;
+	});
+
+	it('shares with players while hiding rows from the GM, outsiders and anon', async () => {
+		const made = await as(PLAYER, `insert into public.player_map_pins
+			(campaign_id, map_id, x, y, label, note) values ($1,$2,12,24,'Back door','Meet here') returning id`, [home, map]);
+		expect(made.error).toBeNull();
+		pin = made.rows[0].id as string;
+		expect((await as(SECOND, 'select label from public.player_map_pins where id = $1', [pin])).rows).toEqual([{ label: 'Back door' }]);
+		for (const user of [GM, STRANGER, RIVAL, null]) {
+			expect((await as(user, 'select id from public.player_map_pins where id = $1', [pin])).rows).toEqual([]);
+		}
+	});
+
+	it('only the author can edit or remove, and cannot change ownership', async () => {
+		expect((await as(SECOND, `update public.player_map_pins set label='Hijacked' where id=$1`, [pin])).rows).toEqual([]);
+		expect((await as(SECOND, 'delete from public.player_map_pins where id=$1', [pin])).rows).toEqual([]);
+		expect((await as(PLAYER, `update public.player_map_pins set author_id=$1 where id=$2`, [SECOND, pin])).error).toBe('42501');
+		expect((await as(PLAYER, `update public.player_map_pins set label='Side door' where id=$1`, [pin])).error).toBeNull();
+		expect((await as(SECOND, 'select label from public.player_map_pins where id=$1', [pin])).rows).toEqual([{ label: 'Side door' }]);
+	});
+
+	it('validates map bounds and visible same-campaign lore', async () => {
+		expect((await as(PLAYER, `insert into public.player_map_pins (campaign_id,map_id,x,y,label) values ($1,$2,9999,1,'Bad')`, [home, map])).error).toBe('23514');
+		expect((await as(PLAYER, `insert into public.player_map_pins (campaign_id,x,y,label) values ($1,1,1,'Bad')`, [home])).error).toBe('23514');
+		const hidden = (await as(GM, `insert into public.lore_entries (campaign_id,slug,title) values ($1,'hidden-pin-test','Hidden') returning id`, [home])).rows[0].id;
+		expect((await as(PLAYER, `insert into public.player_map_pins (campaign_id,map_id,x,y,label,lore_entry_id) values ($1,$2,1,1,'Bad',$3)`, [home, map, hidden])).error).toBe('23514');
+		const visible = (await as(GM, `insert into public.lore_entries (campaign_id,slug,title,visible) values ($1,'visible-pin-test','Visible',true) returning id`, [home])).rows[0].id;
+		const linked = (await as(PLAYER, `insert into public.player_map_pins (campaign_id,map_id,x,y,label,lore_entry_id) values ($1,$2,1,1,'Linked',$3) returning id`, [home, map, visible])).rows[0].id;
+		expect((await as(SECOND, 'select id from public.player_map_pins where id=$1', [linked])).rows).toEqual([{ id: linked }]);
+		await as(GM, `update public.lore_entries set visible=false where id=$1`, [visible]);
+		expect((await as(SECOND, 'select id from public.player_map_pins where id=$1', [linked])).rows).toEqual([]);
+	});
+
+	it('GM switch blocks player reads and writes in the database, then restores them', async () => {
+		await as(PLAYER, `update public.campaigns set player_pins_enabled=false where id=$1`, [home]);
+		expect((await as(GM, `select player_pins_enabled from public.campaigns where id=$1`, [home])).rows).toEqual([{ player_pins_enabled: true }]);
+		expect((await as(GM, `update public.campaigns set player_pins_enabled=false where id=$1`, [home])).error).toBeNull();
+		expect((await as(PLAYER, 'select id from public.player_map_pins where id=$1', [pin])).rows).toEqual([]);
+		expect((await as(PLAYER, `insert into public.player_map_pins (campaign_id,map_id,x,y,label) values ($1,$2,1,1,'Blocked')`, [home, map])).error).toBe('42501');
+		await as(GM, `update public.campaigns set player_pins_enabled=true where id=$1`, [home]);
+		expect((await as(PLAYER, 'select id from public.player_map_pins where id=$1', [pin])).rows).toEqual([{ id: pin }]);
+	});
+});
+
 describe('map image files', () => {
 	let map = '';
 	beforeAll(async () => {
