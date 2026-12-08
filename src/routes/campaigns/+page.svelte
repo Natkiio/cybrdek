@@ -1,6 +1,7 @@
 <script lang="ts">
 	import MyCharacterPanel from '#lib/components/campaigns/MyCharacterPanel.svelte';
 	import PartyPanel from '#lib/components/campaigns/PartyPanel.svelte';
+	import SessionScheduler from '#lib/components/campaigns/SessionScheduler.svelte';
 	import MessageComposer from '#lib/components/messages/MessageComposer.svelte';
 	import Panel from '#lib/components/Panel.svelte';
 	import {
@@ -163,6 +164,7 @@
 	{#if wide || view === 'this'}
 		<div class="col">
 			{#if here === 'gm'}
+				{#key `${gm.userId}:${campaign.id}`}<SessionScheduler campaignId={campaign.id} />{/key}
 				<Panel title="RUN THE GAME">
 					<nav class="tools" aria-label="Game tools">
 						{#each TOOLS as t (t.href)}
