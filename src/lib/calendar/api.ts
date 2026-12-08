@@ -34,6 +34,11 @@ export async function setGameDate(campaignId: string, date: string): Promise<str
   return error?.message ?? null;
 }
 
+export async function setCampaignStart(campaignId: string, date: string): Promise<string | null> {
+  const { error } = await supabase().rpc('set_campaign_start', { p_campaign: campaignId, p_date: date });
+  return error?.message ?? null;
+}
+
 export async function saveCalendarEvent(campaignId: string, event: Omit<CalendarEvent, 'id'> & { id?: string }): Promise<string | null> {
   const fields = { campaign_id: campaignId, event_date: event.event_date, title: event.title.trim(), note: event.note.trim(), kind: event.kind };
   const { error } = event.id

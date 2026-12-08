@@ -19,6 +19,7 @@ create index calendar_events_date on public.calendar_events(campaign_id, event_d
 create table public.calendar_date_changes (
 	id bigint generated always as identity primary key,
 	campaign_id uuid not null references public.campaigns(id) on delete cascade,
+	kind text not null check (kind in ('start', 'date')),
 	old_date date,
 	new_date date not null,
 	changed_by uuid references auth.users(id) on delete set null,
@@ -62,17 +63,47 @@ begin
 	if not found then
 		insert into public.campaign_calendar(campaign_id, start_date, game_date)
 			values (p_campaign, p_date, p_date);
-		insert into public.calendar_date_changes(campaign_id, old_date, new_date, changed_by)
-			values (p_campaign, null, p_date, auth.uid());
+		insert into public.calendar_date_changes(campaign_id, kind, old_date, new_date, changed_by)
+			values (p_campaign, 'start', null, p_date, auth.uid());
 	elsif p_date < anchor then
 		raise exception 'Game date cannot precede the campaign start date' using errcode = '22023';
 	elsif previous <> p_date then
 		update public.campaign_calendar set game_date = p_date, updated_at = now() where campaign_id = p_campaign;
-		insert into public.calendar_date_changes(campaign_id, old_date, new_date, changed_by)
-			values (p_campaign, previous, p_date, auth.uid());
+		insert into public.calendar_date_changes(campaign_id, kind, old_date, new_date, changed_by)
+			values (p_campaign, 'date', previous, p_date, auth.uid());
 	end if;
 	return p_date;
 end;
 $$;
 revoke all on function public.set_game_date(uuid, date) from public, anon, authenticated;
 grant execute on function public.set_game_date(uuid, date) to authenticated;
+
+-- Correct the Day 1 anchor without changing today's date or any reminder.
+create function public.set_campaign_start(p_campaign uuid, p_date date) returns date
+language plpgsql security definer set search_path = '' as $$
+declare previous date; today date;
+begin
+	if not public.is_campaign_gm(p_campaign) then
+		raise exception 'Only the campaign GM can change the start date' using errcode = '42501';
+	end if;
+	if p_date is null or p_date < '0001-01-01'::date or p_date > '9999-12-31'::date then
+		raise exception 'Start date is out of range' using errcode = '22023';
+	end if;
+	select start_date, game_date into previous, today from public.campaign_calendar
+		where campaign_id = p_campaign for update;
+	if not found then
+		raise exception 'Set the game date first' using errcode = '22023';
+	end if;
+	if p_date > today then
+		raise exception 'Start date cannot follow the game date' using errcode = '22023';
+	end if;
+	if p_date <> previous then
+		update public.campaign_calendar set start_date = p_date, updated_at = now() where campaign_id = p_campaign;
+		insert into public.calendar_date_changes(campaign_id, kind, old_date, new_date, changed_by)
+			values (p_campaign, 'start', previous, p_date, auth.uid());
+	end if;
+	return p_date;
+end;
+$$;
+revoke all on function public.set_campaign_start(uuid, date) from public, anon, authenticated;
+grant execute on function public.set_campaign_start(uuid, date) to authenticated;

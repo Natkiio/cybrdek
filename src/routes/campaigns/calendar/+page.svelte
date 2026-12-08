@@ -2,13 +2,14 @@
   import Panel from '#lib/components/Panel.svelte';
   import { campaign } from '#lib/campaigns/current.svelte.ts';
   import { gm } from '#lib/supabase/gm.svelte.ts';
-  import { loadCalendar, removeCalendarEvent, saveCalendarEvent, setGameDate, type CalendarEvent, type EventKind } from '#lib/calendar/api.ts';
+  import { loadCalendar, removeCalendarEvent, saveCalendarEvent, setCampaignStart, setGameDate, type CalendarEvent, type EventKind } from '#lib/calendar/api.ts';
   import { addGameDays, formatGameDate, gameDayNumber, gameDaysBetween, isGameDate } from '#lib/calendar/dates.ts';
   import { latestOnly } from '#lib/lore/latest.ts';
 
   let startDate = $state<string | null>(null);
   let gameDate = $state<string | null>(null);
   let chosenDate = $state('');
+  let chosenStart = $state('');
   let events = $state<CalendarEvent[]>([]);
   let loaded = $state(false);
   let busy = $state(false);
@@ -29,6 +30,7 @@
     startDate = result.startDate;
     gameDate = result.gameDate;
     chosenDate = result.gameDate ?? '';
+    chosenStart = result.startDate ?? '';
     eventDate = result.gameDate ?? '';
     events = result.events;
     error = result.error ?? '';
@@ -44,6 +46,13 @@
     if (!isGameDate(next)) return;
     busy = true;
     error = (await setGameDate(campaign.id, next)) ?? '';
+    busy = false;
+    if (!error) await refresh();
+  }
+  async function changeStart(next: string) {
+    if (!isGameDate(next)) return;
+    busy = true;
+    error = (await setCampaignStart(campaign.id, next)) ?? '';
     busy = false;
     if (!error) await refresh();
   }
@@ -104,6 +113,16 @@
             <button type="button" disabled={busy || !isGameDate(chosenDate) || chosenDate === gameDate || !!(startDate && chosenDate < startDate)} onclick={() => changeDate(chosenDate)}>SET</button>
           </div>
           <p class="dim">Date changes, including corrections backwards, are recorded. The start date anchors Day 1.</p>
+          {#if startDate && gameDate}
+            <details class="start-correction">
+              <summary>CHANGE START DATE</summary>
+              <p class="dim">Correcting Day 1 changes the day count. It leaves the game date and reminders alone and is recorded.</p>
+              <div class="controls">
+                <label>CAMPAIGN START <input type="date" min="0001-01-01" max={gameDate} required bind:value={chosenStart} /></label>
+                <button type="button" disabled={busy || !isGameDate(chosenStart) || chosenStart === startDate || chosenStart > gameDate} onclick={() => changeStart(chosenStart)}>SAVE START DATE</button>
+              </div>
+            </details>
+          {/if}
         {/if}
       </Panel>
       {#if gm.isGm}
@@ -137,6 +156,8 @@
   .dim { color: var(--muted); }
   .error { color: var(--red-soft); }
   .controls, .actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; }
+  .start-correction { margin-top: 1rem; }
+  summary { cursor: pointer; min-height: 44px; color: var(--bright); }
   form { display: grid; gap: .7rem; }
   label { display: grid; gap: .25rem; min-width: 7rem; }
   input, select, textarea { width: 100%; min-height: 44px; }

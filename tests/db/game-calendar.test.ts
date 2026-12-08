@@ -74,10 +74,25 @@ it('sets an anchor once, enforces date bounds, and logs backward corrections exa
   expect((await as(GM, `select public.set_game_date($1,'2045-02-28'::date)`, [campaign])).error).toBe('22023');
   expect((await as(PLAYER, 'select start_date::text,game_date::text from public.campaign_calendar where campaign_id = $1', [campaign])).rows)
     .toEqual([{ start_date: '2045-03-01', game_date: '2045-03-03' }]);
-  expect((await as(PLAYER, 'select old_date::text,new_date::text from public.calendar_date_changes where campaign_id = $1 order by id', [campaign])).rows)
-    .toEqual([{ old_date: null, new_date: '2045-03-01' }, { old_date: '2045-03-01', new_date: '2045-03-05' },
-      { old_date: '2045-03-05', new_date: '2045-03-03' }]);
+  expect((await as(PLAYER, 'select kind,old_date::text,new_date::text from public.calendar_date_changes where campaign_id = $1 order by id', [campaign])).rows)
+    .toEqual([{ kind: 'start', old_date: null, new_date: '2045-03-01' },
+      { kind: 'date', old_date: '2045-03-01', new_date: '2045-03-05' },
+      { kind: 'date', old_date: '2045-03-05', new_date: '2045-03-03' }]);
   expect((await as(OUTSIDER, 'select * from public.calendar_date_changes where campaign_id = $1', [campaign])).rows).toEqual([]);
+});
+
+it('lets only the GM correct Day 1, refuses a start after today, and audits one real change', async () => {
+  for (const user of [PLAYER, OUTSIDER, null])
+    expect((await as(user, `select public.set_campaign_start($1,'2045-02-20'::date)`, [campaign])).error).toBe('42501');
+  expect((await as(GM, `select public.set_campaign_start($1,'2045-03-04'::date)`, [campaign])).error).toBe('22023');
+  expect((await as(GM, 'select public.set_campaign_start($1,null)', [campaign])).error).toBe('22023');
+  expect((await as(GM, `select public.set_campaign_start($1,'2045-02-20'::date)`, [campaign])).error).toBeNull();
+  expect((await as(GM, `select public.set_campaign_start($1,'2045-02-20'::date)`, [campaign])).error).toBeNull();
+  expect((await as(PLAYER, 'select start_date::text,game_date::text from public.campaign_calendar where campaign_id = $1', [campaign])).rows)
+    .toEqual([{ start_date: '2045-02-20', game_date: '2045-03-03' }]);
+  expect((await as(PLAYER, `select kind,old_date::text,new_date::text from public.calendar_date_changes where campaign_id = $1 and kind = 'start' order by id`, [campaign])).rows)
+    .toEqual([{ kind: 'start', old_date: null, new_date: '2045-03-01' },
+      { kind: 'start', old_date: '2045-03-01', new_date: '2045-02-20' }]);
 });
 
 it('keeps the audit append-only, including for the GM', async () => {
@@ -86,5 +101,6 @@ it('keeps the audit append-only, including for the GM', async () => {
     expect((await as(user, `update public.calendar_date_changes set new_date = '2045-03-07'`)).error).toBe('42501');
     expect((await as(user, 'delete from public.calendar_date_changes')).error).toBe('42501');
     expect((await as(user, `update public.campaign_calendar set game_date = '2045-03-07'`)).error).toBe('42501');
+    expect((await as(user, `update public.campaign_calendar set start_date = '2045-02-01'`)).error).toBe('42501');
   }
 });

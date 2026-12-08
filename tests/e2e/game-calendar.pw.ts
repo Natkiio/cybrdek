@@ -15,6 +15,7 @@ async function connect(page: Page) {
   let date: { start_date: string; game_date: string } | null = null;
   const events: { id: string; event_date: string; title: string; note: string; kind: string }[] = [];
   const changes: string[] = [];
+  const starts: string[] = [];
   await page.route(/supabase\.co/, (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -24,6 +25,12 @@ async function connect(page: Page) {
       const body = JSON.parse(request.postData() ?? '{}');
       changes.push(body.p_date);
       date = { start_date: date?.start_date ?? body.p_date, game_date: body.p_date };
+      return json(body.p_date);
+    }
+    if (path.endsWith('/rpc/set_campaign_start')) {
+      const body = JSON.parse(request.postData() ?? '{}');
+      starts.push(body.p_date);
+      date = { start_date: body.p_date, game_date: date!.game_date };
       return json(body.p_date);
     }
     if (path.endsWith('/campaign_calendar')) return json(date);
@@ -36,12 +43,12 @@ async function connect(page: Page) {
     }
     return json([]);
   });
-  return changes;
+  return { changes, starts };
 }
 
 test('GM sets a campaign date, moves it back, and keeps dated reminders as notes on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  const changes = await connect(page);
+  const { changes, starts } = await connect(page);
   await page.goto('/campaigns/calendar');
   await expect(page.getByText('The GM has not set the campaign start date yet.')).toBeVisible();
   await page.getByLabel('START DATE').fill('2045-03-01');
@@ -57,6 +64,12 @@ test('GM sets a campaign date, moves it back, and keeps dated reminders as notes
   await page.getByRole('button', { name: 'SAVE', exact: true }).click();
   await expect(page.getByText('Rent is due')).toBeVisible();
   await expect(page.getByText('IN 30 DAYS')).toBeVisible();
+  await page.getByText('CHANGE START DATE').click();
+  await page.getByLabel('CAMPAIGN START').fill('2045-02-20');
+  await page.getByRole('button', { name: 'SAVE START DATE' }).click();
+  await expect(page.getByText('Day 10 of the campaign')).toBeVisible();
+  await expect(page.getByText('IN 30 DAYS')).toBeVisible();
   expect(changes).toEqual(['2045-03-01', '2045-03-02', '2045-03-01']);
+  expect(starts).toEqual(['2045-02-20']);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
