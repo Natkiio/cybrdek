@@ -173,8 +173,10 @@ test('a move the server made whose reply was lost still reaches the sheet', asyn
 	expect((await sheetEb(page)).eb).toBe(700);
 	await expect(page.locator('.pot .value')).toHaveText('500');
 
-	// Trying the same move again sends the same op id, so it is not done twice.
+	// Trying the same move again, even after a reload, sends the same op id, so it is not done twice.
 	stash.loseReplies = false;
+	await page.reload();
+	await expect(page.getByText('700 eb on hand.')).toBeVisible();
 	await page.getByLabel('Amount of eb').fill('300');
 	await page.getByRole('button', { name: 'PUT IN' }).first().click();
 	await expect(page.locator('.pot .value')).toHaveText('500');

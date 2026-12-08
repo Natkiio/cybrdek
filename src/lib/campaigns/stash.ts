@@ -83,22 +83,50 @@ export const NO_REPLY = 'No reply, so that may or may not have gone through. Che
 /** A refusal from the database carries a SQLSTATE; anything else means we never heard back. */
 const answered = (error: { code?: string }) => /^[0-9A-Z]{5}$/.test(error.code ?? '');
 
-// Moves whose reply was lost, by what they were, with the id they were sent under.
+// Moves sent but not yet answered, by what they were, with the id they were
+// sent under. Kept in localStorage so a reload doesn't forget them; a day later
+// they are dropped.
+const PENDING_KEY = 'cybrdek.stash-unanswered';
+const PENDING_FOR_MS = 24 * 60 * 60 * 1000;
+type Pending = Record<string, { op: string; at: number }>;
+
+function readPending(): Pending {
+	try {
+		const all = JSON.parse(localStorage.getItem(PENDING_KEY) ?? '{}') as Pending;
+		const now = Date.now();
+		return Object.fromEntries(Object.entries(all).filter(([, v]) => typeof v?.op === 'string' && now - v.at < PENDING_FOR_MS));
+	} catch {
+		return {};
+	}
+}
+
+function writePending(change: (pending: Pending) => void) {
+	try {
+		const pending = readPending();
+		change(pending);
+		localStorage.setItem(PENDING_KEY, JSON.stringify(pending));
+	} catch {
+		// No storage (private window): retries still work until the page reloads.
+	}
+}
+
 const unanswered = new Map<string, string>();
 
 /**
- * Sends a move with an operation id. When the reply is lost, the same move
- * tried again reuses that id, and the database does it at most once.
+ * Sends a move with an operation id. The id is remembered before sending and
+ * forgotten once the database answers, so the same move tried again after a
+ * lost reply (even after a reload) reuses it, and the database does it at most once.
  */
-export async function call<T>(fn: string, args: Record<string, unknown>): Promise<Result<T>> {
+export async function call<T>(fn: string, args: Record<string, unknown>, explain = stashError): Promise<Result<T>> {
 	const key = fn + JSON.stringify(args);
-	const op = unanswered.get(key) ?? crypto.randomUUID();
-	unanswered.delete(key);
-	const { data, error } = await supabase().rpc(fn, { ...args, op }).abortSignal(AbortSignal.timeout(TIMEOUT_MS));
-	if (!error) return { ok: true, value: data as T };
-	if (answered(error)) return { ok: false, error: stashError(error) };
+	const op = unanswered.get(key) ?? readPending()[key]?.op ?? crypto.randomUUID();
 	unanswered.set(key, op);
-	return { ok: false, error: NO_REPLY };
+	writePending((p) => { p[key] = { op, at: p[key]?.at ?? Date.now() }; });
+	const { data, error } = await supabase().rpc(fn, { ...args, op }).abortSignal(AbortSignal.timeout(TIMEOUT_MS));
+	if (error && !answered(error)) return { ok: false, error: NO_REPLY };
+	unanswered.delete(key);
+	writePending((p) => { delete p[key]; });
+	return error ? { ok: false, error: explain(error) } : { ok: true, value: data as T };
 }
 
 export const STILL_UPLOADING = 'Your sheet has changes still uploading. Try again when it says SYNCED.';
