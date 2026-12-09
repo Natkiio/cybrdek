@@ -15,6 +15,7 @@
 	import CharacterPortrait from '#lib/components/CharacterPortrait.svelte';
 	import { summarise, listMyCharacters } from '#lib/campaigns/party.ts';
 	import { listCampaigns } from '#lib/campaigns/api.ts';
+	import { gameDays } from '#lib/calendar/rent-clock.ts';
 	import { latestOnly } from '#lib/lore/latest.ts';
 	import { characterSync } from '#lib/sync/characters.svelte.ts';
 	import { dueStatus, localToday, needsReminder, upkeepOf } from '#lib/rulesets/red/upkeep.ts';
@@ -31,6 +32,8 @@
 
 	let deviceOnly = $state.raw(new Set<string>());
 	let campaignLabels = $state<Record<string, string>>({});
+	// Characters in a campaign with a game date pay rent on game time (#82).
+	let gameToday = $state<Record<string, string>>({});
 	const today = localToday();
 	const latest = latestOnly();
 	const summaries = $derived(new Map(characters.map(character => [character.id, summarise(character.id, character)])));
@@ -61,6 +64,7 @@
 				latest.begin();
 				characters = [];
 				campaignLabels = {};
+				gameToday = {};
 				loading = true;
 			}
 			viewer = owner;
@@ -88,6 +92,13 @@
 			campaignLabels = Object.fromEntries(rows.filter(row => !localIds.has(row.id)).map(row => [row.id, 'Campaign unavailable']));
 			return;
 		}
+		const placed = assigned.filter(row => row.campaignId);
+		const days = await gameDays(placed.map(row => row.campaignId!));
+		if (!current() || gm.userId !== owner) return;
+		gameToday = Object.fromEntries(placed.flatMap(row => {
+			const day = days.get(row.campaignId!);
+			return day ? [[row.id, day.today]] : [];
+		}));
 		const names = new Map(campaigns.map(campaign => [campaign.id, campaign.name]));
 		campaignLabels = Object.fromEntries(assigned
 			.filter(row => !localIds.has(row.id) && row.campaignId)
@@ -275,7 +286,7 @@
 							<span class="hp">{#if summary && Number.isFinite(summary.hp) && Number.isFinite(summary.maxHp)}{summary.hp} / {summary.maxHp} HP{:else}HP —{/if}</span>
 						</div>
 						{#if !gm.userId && deviceOnly.has(character.id)}<p class="unsaved">NOT BACKED UP</p>{/if}
-						{#if needsReminder(dueStatus(upkeepOf(character.extra), today))}<p class="unsaved">RENT DUE</p>{/if}
+						{#if needsReminder(dueStatus(upkeepOf(character.extra), gameToday[character.id] ?? today))}<p class="unsaved">RENT DUE</p>{/if}
 						{#if campaignLabels[character.id]}<p class="campaign">{campaignLabels[character.id]}</p>{/if}
 					</div>
 

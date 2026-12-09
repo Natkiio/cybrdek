@@ -48,9 +48,22 @@
 	import { accessRange, actionsLeft, netRunOf, positionOf, seesMeatspace, spendAction, stillRunning, type NetRun } from '#lib/rulesets/red/netrun.ts';
 	import { campaign } from '#lib/campaigns/current.svelte.ts';
 	import { gm } from '#lib/supabase/gm.svelte.ts';
+	import { rentClockFor, type RentClock } from '#lib/calendar/rent-clock.ts';
 	import CharacterPortrait from '#lib/components/CharacterPortrait.svelte';
 
 	let character = $state<Character | undefined>(undefined);
+	// Rent counts in the campaign's game time when the character is in one (#82).
+	let rentDay = $state<RentClock>({ today: localToday() });
+	const characterId = $derived(character?.id);
+	$effect(() => {
+		const id = characterId;
+		const owner = gm.userId;
+		rentDay = { today: localToday() };
+		if (!id) return;
+		let stale = false;
+		void rentClockFor(id, owner ?? null, localToday()).then((clock) => { if (!stale) rentDay = clock; });
+		return () => { stale = true; };
+	});
 	let loaded = $state(false);
 	let showAllSkills = $state(false);
 	// Find one skill fast: a search looks through every skill, trained or not.
@@ -543,7 +556,8 @@
 				<UpkeepPanel
 					eb={ebOf(character.extra)}
 					upkeep={upkeepOf(character.extra)}
-					today={localToday()}
+					today={rentDay.today}
+					gameDay={rentDay.game?.day}
 					onchange={(change) => update(change)}
 				/>
 				{#if inAccount && character}<CharacterHistory id={character.id} onrestore={restore} />{/if}

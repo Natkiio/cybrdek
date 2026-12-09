@@ -131,3 +131,39 @@ test('on a 360px phone the panel fits without sideways scroll', async ({ page })
 		expect(box!.height).toBeGreaterThanOrEqual(44);
 	}
 });
+
+test('a character in a campaign pays rent on the game date, not the real one', async ({ page }) => {
+	const GAME = 'c0000000-0000-4000-8000-000000000082';
+	await seed(page);
+	await page.clock.setFixedTime(new Date('2026-12-09T12:00:00')); // real time is far from the game's 2045
+	await page.context().unroute(/supabase\.co/);
+	await page.context().route(/supabase\.co/, (route) => {
+		const url = new URL(route.request().url());
+		const json = (body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+		if (url.pathname.endsWith('/characters') && url.searchParams.get('select') === 'campaign_id')
+			return json({ campaign_id: GAME });
+		if (url.pathname.endsWith('/campaign_calendar'))
+			return json([{ campaign_id: GAME, start_date: '2045-03-01', game_date: '2045-03-08' }]);
+		return json(url.pathname.includes('/auth/') ? {} : []);
+	});
+	await page.evaluate(() => localStorage.setItem('sb-hntlvhspyllaaidvxlox-auth-token', JSON.stringify({
+		access_token: 'test-token', refresh_token: 'refresh', token_type: 'bearer', expires_in: 3600,
+		expires_at: Math.floor(Date.now() / 1000) + 3600,
+		user: { id: 'u1', aud: 'authenticated', email: 'someone@example.com', app_metadata: {}, user_metadata: {}, created_at: '' }
+	})));
+	await openSheet(page);
+	const money = panel(page);
+	// Paid until 2045-03-10 on game Day 8 (2045-03-08): due in 2 days, not 18 years away.
+	await expect(money.getByText('Rent runs on game time: Day 8, 2045-03-08.')).toBeVisible();
+	await expect(money.getByRole('status')).toHaveText(/RENT DUE IN 2 DAYS · 800 EB/);
+	await money.getByRole('button', { name: 'PAY A MONTH · 800' }).click();
+	await expect(money.getByLabel('Paid until')).toHaveValue('2045-04-10');
+
+	// Offline, the sheet keeps the last game date it saw instead of flipping to real time.
+	await page.context().unroute(/supabase\.co/);
+	await page.context().route(/supabase\.co/, (route) => route.abort());
+	await page.reload();
+	await openSection(page, 'MONEY & RENT');
+	// The requests time out first (4 s each), then the cached game date is used.
+	await expect(panel(page).getByText('Rent runs on game time: Day 8, 2045-03-08.')).toBeVisible({ timeout: 15_000 });
+});

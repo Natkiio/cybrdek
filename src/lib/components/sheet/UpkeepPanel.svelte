@@ -2,6 +2,7 @@
 	// Cash on hand and monthly living costs (#79). The player names and prices
 	// each cost; PAY A MONTH takes the total out of cash and moves the due date on.
 	import Panel from '#lib/components/Panel.svelte';
+	import { onOtherClock } from '#lib/calendar/rent-clock.ts';
 	import {
 		changeCash,
 		costProblem,
@@ -19,11 +20,14 @@
 		eb,
 		upkeep,
 		today,
+		gameDay,
 		onchange
 	}: {
 		eb: number;
 		upkeep: Upkeep;
 		today: string; // YYYY-MM-DD
+		/** Set when `today` is the campaign's game date: rent runs on game time. */
+		gameDay?: number;
 		onchange: (change: { eb: number; upkeep: Upkeep }) => void;
 	} = $props();
 
@@ -37,6 +41,7 @@
 	const status = $derived(dueStatus(upkeep, today));
 	const remind = $derived(needsReminder(status));
 	const recent = $derived(upkeep.log.slice(-5).reverse());
+	const otherClock = $derived(onOtherClock(upkeep.paidUntil, today));
 
 	function apply(result: MoneyResult, done: string) {
 		if (!result.ok) {
@@ -139,6 +144,8 @@
 			/>
 			<button type="button" class="gain" disabled={total > eb} onclick={pay}>PAY A MONTH · {total}</button>
 		</div>
+		<p class="dim clock">{gameDay ? `Rent runs on game time: Day ${gameDay}, ${today}.` : `Rent runs on real dates: today is ${today}.`}</p>
+		{#if otherClock}<p class="dim">Paid until looks like it was set on the other clock. Set it again if rent shows the wrong state.</p>{/if}
 		{#if status.kind === 'unset'}<p class="dim">Paying now covers a month from today.</p>{/if}
 		{#if total > eb}<p class="dim">Needs {total} eb. You have {eb}.</p>{/if}
 	{/if}
