@@ -154,7 +154,10 @@
 	{/if}
 </section>
 
-{#if here}<p><a href="/campaigns/timeline">CAMPAIGN TIMELINE →</a></p>{/if}
+{#if here}
+	<p><a href="/campaigns/timeline">CAMPAIGN TIMELINE →</a></p>
+	<p><a href="/campaigns/calendar">GAME CALENDAR →</a></p>
+{/if}
 
 {#if !wide}
 	<!-- Plain view switches (not an ARIA tab widget): Tab and Enter, like any button. -->
