@@ -76,10 +76,10 @@ beforeAll(async () => {
 });
 afterAll(() => db.close());
 
-it('publishes scenes and tokens to Realtime', async () => {
+it('publishes only the per-campaign signal to Realtime, never the token rows', async () => {
 	const { rows } = await db.query<{ tablename: string }>(
 		`select tablename from pg_publication_tables where pubname = 'supabase_realtime' and tablename like 'vtt_%' order by 1`);
-	expect(rows.map((r) => r.tablename)).toEqual(['vtt_scenes', 'vtt_tokens']);
+	expect(rows.map((r) => r.tablename)).toEqual(['vtt_table_signals']);
 });
 
 it('lets only the GM make scenes, on their own maps, and put one on the table', async () => {
@@ -150,6 +150,21 @@ it('stops a player moving their token once the scene leaves the table or the GM 
 	await as(GM, `update public.vtt_tokens set hidden = false where label = 'Rook'`);
 });
 
+it('ticks the campaign signal when a token is hidden or deleted, without saying which', async () => {
+	const tick = async (user: string) =>
+		(await as(user, 'select revision from public.vtt_table_signals where campaign_id = $1', [campaign])).rows[0]?.revision as number | undefined;
+	const before = await tick(PLAYER);
+	expect(before).toBeGreaterThan(0);
+	await as(GM, `update public.vtt_tokens set hidden = true where label = 'Ganger'`);
+	const hidden = await tick(PLAYER);
+	expect(hidden).toBe(before! + 1);
+	await as(GM, `delete from public.vtt_tokens where label = 'Ganger'`);
+	expect(await tick(PLAYER)).toBe(hidden! + 1);
+	expect(await tick(RIVAL)).toBeUndefined(); // other campaigns can't read it
+	expect((await as(GM, 'update public.vtt_table_signals set revision = 0')).error).toBe('42501');
+	expect((await as(GM, 'select * from public.vtt_table_signals')).rows[0]).not.toHaveProperty('token_id');
+});
+
 it("keeps a token usable after its character leaves the campaign", async () => {
 	await as(PLAYER, 'select public.set_character_campaign($1, null)', ['rook']);
 	const r = (await as(GM, `select id, revision from public.vtt_tokens where label = 'Rook'`)).rows[0];
@@ -162,4 +177,14 @@ it('deletes a scene with its tokens, and a map with its scenes', async () => {
 	await as(GM, 'delete from public.campaign_maps where id = $1', [map]);
 	expect((await as(GM, 'select count(*)::int as n from public.vtt_scenes')).rows).toEqual([{ n: 0 }]);
 	expect((await as(GM, 'select count(*)::int as n from public.vtt_tokens')).rows).toEqual([{ n: 0 }]);
+});
+
+it('still lets a whole campaign be deleted with its battle table', async () => {
+	const m = (await as(GM, `insert into public.campaign_maps (campaign_id, name, width, height) values ($1, 'Roof', 700, 700) returning id`,
+		[campaign])).rows[0].id;
+	const sc = (await as(GM, `insert into public.vtt_scenes (campaign_id, map_id, name, grid_size) values ($1, $2, 'Roof', 70) returning id`,
+		[campaign, m])).rows[0].id;
+	expect((await as(GM, `insert into public.vtt_tokens (scene_id, campaign_id, label, x, y) values ($1, $2, 'Drone', 35, 35)`, [sc, campaign])).error).toBeNull();
+	await db.query('delete from public.campaigns where id = $1', [campaign]);
+	expect((await db.query('select * from public.vtt_table_signals where campaign_id = $1', [campaign])).rows).toEqual([]);
 });

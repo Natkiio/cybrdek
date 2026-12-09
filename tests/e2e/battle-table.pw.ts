@@ -138,3 +138,31 @@ test('the GM sees hidden tokens and can show one to players', async ({ page }) =
 	await page.keyboard.press('ArrowLeft');
 	await expect.poll(() => state.moves).toEqual([{ token: 't-ganger', x: 735, y: 385, seen: 1 }]);
 });
+
+test('a token the GM hides disappears for players as soon as the table signal ticks', async ({ page }) => {
+	const state = world();
+	await setup(page, 'player', state);
+	// A fake Realtime socket. The page should subscribe to the per-campaign signal only, never to token rows.
+	const subscribed: string[] = [];
+	let tick = () => {};
+	await page.routeWebSocket(/supabase\.co/, (ws) => {
+		ws.onMessage((message) => {
+			const [join, ref, topic, event, payload] = JSON.parse(String(message));
+			if (event === 'phx_join') {
+				const filters = payload.config.postgres_changes as { table: string }[];
+				subscribed.push(...filters.map((f) => f.table));
+				ws.send(JSON.stringify([join, ref, topic, 'phx_reply', { status: 'ok', response: { postgres_changes: filters.map((f) => ({ ...f, id: 1 })) } }]));
+				if (filters.some((f) => f.table === 'vtt_table_signals')) tick = () => ws.send(JSON.stringify([join, null, topic, 'postgres_changes', { ids: [1], data: {
+					schema: 'public', table: 'vtt_table_signals', type: 'UPDATE', commit_timestamp: new Date().toISOString(),
+					columns: [], record: { campaign_id: GAME, revision: 2 }, old_record: {}, errors: null } }]));
+			} else if (event === 'heartbeat') ws.send(JSON.stringify([null, ref, topic, 'phx_reply', { status: 'ok', response: {} }]));
+		});
+	});
+	await page.goto('/vtt');
+	await expect(tokenNamed(page, 'Ganger')).toBeVisible();
+	await expect.poll(() => subscribed.filter((t) => t.startsWith('vtt_'))).toEqual(['vtt_table_signals']);
+	state.tokens[1].hidden = true; // the GM hides Ganger
+	tick();
+	// Well inside the 30 s poll: the signal alone made the page refetch.
+	await expect(tokenNamed(page, 'Ganger')).toHaveCount(0, { timeout: 3000 });
+});

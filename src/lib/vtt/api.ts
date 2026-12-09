@@ -177,8 +177,9 @@ export function watchTable(campaignId: string, refresh: () => void): () => void 
 	};
 	const channel = client
 		.channel(`vtt:${campaignId}`)
-		.on('postgres_changes', { event: '*', schema: 'public', table: 'vtt_tokens', filter }, soon)
-		.on('postgres_changes', { event: '*', schema: 'public', table: 'vtt_scenes', filter }, soon)
+		// Only a per-campaign tick travels: the refetch goes through RLS, so a
+		// hidden or deleted token just vanishes and its id never reaches players.
+		.on('postgres_changes', { event: '*', schema: 'public', table: 'vtt_table_signals', filter }, soon)
 		.subscribe((status) => {
 			if (status === 'SUBSCRIBED') soon();
 		});

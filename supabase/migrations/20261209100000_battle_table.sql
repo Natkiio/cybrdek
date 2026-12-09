@@ -179,9 +179,41 @@ revoke all on function public.vtt_check_scene(), public.vtt_check_token(),
 from public, anon, authenticated;
 grant execute on function public.vtt_set_active_scene(uuid, uuid), public.vtt_move_token(uuid, real, real, bigint) to authenticated;
 
--- Realtime tells watchers to refetch; row-level security still decides what they get.
+-- Realtime carries only a per-campaign tick; watchers refetch through RLS.
+-- The token and scene tables stay out of the publication: Realtime checks
+-- an UPDATE against the new row only (so a player never hears that a token
+-- was hidden) and doesn't apply RLS to DELETE (which would leak hidden ids).
+create table public.vtt_table_signals (
+	campaign_id uuid primary key references public.campaigns (id) on delete cascade,
+	revision bigint not null default 1,
+	changed_at timestamptz not null default now()
+);
+alter table public.vtt_table_signals enable row level security;
+create policy "Members hear their battle table" on public.vtt_table_signals for select to authenticated
+	using ((select public.is_campaign_member(campaign_id)));
+revoke all on public.vtt_table_signals from public, anon, authenticated;
+grant select on public.vtt_table_signals to authenticated;
+
+create function public.vtt_tick() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare
+	campaign uuid := coalesce(new.campaign_id, old.campaign_id);
+begin
+	-- Skip when the campaign itself is being deleted (the cascade got here).
+	insert into public.vtt_table_signals as s (campaign_id)
+	select campaign where exists (select 1 from public.campaigns c where c.id = campaign)
+	on conflict (campaign_id) do update set revision = s.revision + 1, changed_at = now();
+	return null;
+end;
+$$;
+create trigger vtt_tick_tokens after insert or update or delete on public.vtt_tokens
+for each row execute function public.vtt_tick();
+create trigger vtt_tick_scenes after insert or update or delete on public.vtt_scenes
+for each row execute function public.vtt_tick();
+revoke all on function public.vtt_tick() from public, anon, authenticated;
+
 do $$ begin
 	if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
-		alter publication supabase_realtime add table public.vtt_scenes, public.vtt_tokens;
+		alter publication supabase_realtime add table public.vtt_table_signals;
 	end if;
 end $$;
