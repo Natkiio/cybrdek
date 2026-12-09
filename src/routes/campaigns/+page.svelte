@@ -3,6 +3,7 @@
 	import PartyPanel from '#lib/components/campaigns/PartyPanel.svelte';
 	import SessionScheduler from '#lib/components/campaigns/SessionScheduler.svelte';
 	import MessageComposer from '#lib/components/messages/MessageComposer.svelte';
+	import DiscordPanel from '#lib/components/campaigns/DiscordPanel.svelte';
 	import Panel from '#lib/components/Panel.svelte';
 	import {
 		campaignDisplayName,
@@ -153,6 +154,11 @@
 	{/if}
 </section>
 
+{#if here}
+	<p><a href="/campaigns/timeline">CAMPAIGN TIMELINE →</a></p>
+	<p><a href="/campaigns/calendar">GAME CALENDAR →</a></p>
+{/if}
+
 {#if !wide}
 	<!-- Plain view switches (not an ARIA tab widget): Tab and Enter, like any button. -->
 	<div class="tabs" role="group" aria-label="Show">
@@ -189,6 +195,7 @@
 				<!-- Keyed: a new account or campaign gets a fresh panel, never the last one's contents. -->
 				{#key `${gm.userId}:${campaign.id}`}<MessageComposer campaignId={campaign.id} />{/key}
 				{#key `${gm.userId}:${campaign.id}`}<PartyPanel campaignId={campaign.id} />{/key}
+				{#if here === 'gm'}{#key `${gm.userId}:${campaign.id}`}<DiscordPanel campaignId={campaign.id} />{/key}{/if}
 			{:else if gm.userId && myRole === 'player'}
 				{#key `${gm.userId}:${campaign.id}`}
 					<MyCharacterPanel userId={gm.userId} campaignId={campaign.id} campaignName={campaign.name} />
