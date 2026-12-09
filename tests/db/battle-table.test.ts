@@ -80,6 +80,15 @@ it('publishes only the per-campaign signal to Realtime, never the token rows', a
 	const { rows } = await db.query<{ tablename: string }>(
 		`select tablename from pg_publication_tables where pubname = 'supabase_realtime' and tablename like 'vtt_%' order by 1`);
 	expect(rows.map((r) => r.tablename)).toEqual(['vtt_table_signals']);
+	// Realtime sends DELETEs without RLS, with only the replica identity (the
+	// primary key): that must be an opaque id, never the campaign's.
+	const key = await db.query<{ attname: string }>(`select a.attname from pg_index i
+		join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any(i.indkey)
+		where i.indrelid = 'public.vtt_table_signals'::regclass and i.indisprimary`);
+	expect(key.rows.map((r) => r.attname)).toEqual(['id']);
+	const identity = await db.query<{ relreplident: string }>(
+		`select relreplident from pg_class where oid = 'public.vtt_table_signals'::regclass`);
+	expect(identity.rows[0].relreplident).toBe('d'); // default: the primary key only
 });
 
 it('lets only the GM make scenes, on their own maps, and put one on the table', async () => {

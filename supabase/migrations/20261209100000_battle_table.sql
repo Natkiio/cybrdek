@@ -183,8 +183,11 @@ grant execute on function public.vtt_set_active_scene(uuid, uuid), public.vtt_mo
 -- The token and scene tables stay out of the publication: Realtime checks
 -- an UPDATE against the new row only (so a player never hears that a token
 -- was hidden) and doesn't apply RLS to DELETE (which would leak hidden ids).
+-- The key is a random id, not the campaign: when a campaign is deleted its
+-- DELETE event (sent without RLS, key columns only) carries nothing private.
 create table public.vtt_table_signals (
-	campaign_id uuid primary key references public.campaigns (id) on delete cascade,
+	id uuid primary key default gen_random_uuid(),
+	campaign_id uuid not null unique references public.campaigns (id) on delete cascade,
 	revision bigint not null default 1,
 	changed_at timestamptz not null default now()
 );
