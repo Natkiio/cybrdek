@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cellOf, clampToMap, initials, normaliseOffset, snap, step, validGrid, type Grid } from './grid.ts';
+import { cellOf, clampToMap, squaresBetween, initials, normaliseOffset, snap, step, validGrid, type Grid } from './grid.ts';
 
 const grid: Grid = { size: 70, x: 10, y: 20 };
 
@@ -47,4 +47,16 @@ it('makes initials for a token face', () => {
 	expect(initials('Rook')).toBe('RO');
 	expect(initials('Ganger 2')).toBe('G2');
 	expect(initials('  ')).toBe('?');
+});
+
+describe('squaresBetween', () => {
+	const g: Grid = { size: 70, x: 0, y: 0 };
+	it('counts a diagonal step as one square', () => {
+		expect(squaresBetween(g, { x: 35, y: 35 }, { x: 105, y: 105 })).toBe(1);
+		expect(squaresBetween(g, { x: 35, y: 35 }, { x: 245, y: 105 })).toBe(3);
+	});
+	it('is zero on the same square and works from a big token on a corner', () => {
+		expect(squaresBetween(g, { x: 35, y: 35 }, { x: 35, y: 35 })).toBe(0);
+		expect(squaresBetween(g, { x: 70, y: 70 }, { x: 315, y: 35 })).toBe(4); // 3.5 squares rounds to 4
+	});
 });

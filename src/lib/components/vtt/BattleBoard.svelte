@@ -3,8 +3,10 @@
 	// on top, in the map's own pixels. Pan with one finger or the mouse, pinch or
 	// scroll to zoom. A token you may move can be dragged, or tapped and then a
 	// square tapped (easier on a phone), or moved with the arrow keys.
-	import { onMount } from 'svelte';
-	import { clampToMap, initials, snap, step, type Grid } from '#lib/vtt/grid.ts';
+	// With the ruler on (#178), one finger measures instead: drag from one
+	// square to another, or tap the start and then the end. Pinch still zooms.
+	import { onMount, untrack } from 'svelte';
+	import { clampToMap, initials, snap, squaresBetween, step, type Grid } from '#lib/vtt/grid.ts';
 	import type { Token } from '#lib/vtt/api.ts';
 
 	let {
@@ -16,7 +18,9 @@
 		showGrid = true,
 		selectedId = $bindable<string | undefined>(),
 		canMove,
-		onmove
+		onmove,
+		measuring = $bindable(false),
+		describe = (squares: number) => `${squares} SQ`
 	}: {
 		imageUrl: string;
 		width: number;
@@ -27,7 +31,26 @@
 		selectedId?: string;
 		canMove: (token: Token) => boolean;
 		onmove: (token: Token, x: number, y: number) => void;
+		/** The ruler is on. */
+		measuring?: boolean;
+		/** What a measured distance reads as: the ruleset knows metres and range DVs. */
+		describe?: (squares: number) => string;
 	} = $props();
+
+	type Point = { x: number; y: number };
+	// `pending`: the start has been tapped and the next tap sets the end.
+	let ruler = $state<{ from: Point; to: Point; pending: boolean } | null>(null);
+	const measured = $derived(ruler ? squaresBetween(grid, ruler.from, ruler.to) : null);
+
+	// Turning the ruler on starts it from the selected token, if there is one.
+	$effect(() => {
+		if (!measuring) {
+			ruler = null;
+			return;
+		}
+		const from = untrack(() => selected);
+		ruler = from ? { from: { x: from.x, y: from.y }, to: { x: from.x, y: from.y }, pending: true } : null;
+	});
 
 	let viewport = $state<HTMLDivElement>();
 	let view = $state({ x: 0, y: 0, scale: 1 });
@@ -85,6 +108,7 @@
 		| { kind: 'pan'; startX: number; startY: number; viewX: number; viewY: number; moved: boolean }
 		| { kind: 'token'; token: Token; startX: number; startY: number; moved: boolean }
 		| { kind: 'pinch'; distance: number }
+		| { kind: 'measure'; from: Point; startX: number; startY: number; moved: boolean }
 		| null = null;
 
 	const distance = () => {
@@ -99,6 +123,8 @@
 		if (pointers.size === 2) {
 			gesture = { kind: 'pinch', distance: distance() };
 			dragging = null;
+		} else if (measuring) {
+			gesture = { kind: 'measure', from: pointAt(event, token), startX: event.clientX, startY: event.clientY, moved: false };
 		} else if (token && canMove(token)) {
 			gesture = { kind: 'token', token, startX: event.clientX, startY: event.clientY, moved: false };
 		} else {
@@ -123,6 +149,9 @@
 				view = { ...view, x: gesture.viewX + dx, y: gesture.viewY + dy };
 				touched = true;
 			}
+		} else if (gesture?.kind === 'measure') {
+			if (Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) > TAP_PX) gesture.moved = true;
+			if (gesture.moved) ruler = { from: gesture.from, to: pointAt(event), pending: false };
 		} else if (gesture?.kind === 'token') {
 			if (Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) > TAP_PX) gesture.moved = true;
 			if (gesture.moved) dragging = { id: gesture.token.id, ...toMap(event.clientX, event.clientY) };
@@ -135,7 +164,11 @@
 		const done = gesture;
 		if (pointers.size > 0) return; // still pinching or panning with the other finger
 		gesture = null;
-		if (done?.kind === 'token') {
+		if (done?.kind === 'measure') {
+			if (done.moved) return;
+			// A tap: the end of a ruler already started, or the start of a new one.
+			ruler = ruler?.pending ? { ...ruler, to: done.from, pending: false } : { from: done.from, to: done.from, pending: true };
+		} else if (done?.kind === 'token') {
 			if (done.moved && dragging) place(done.token, dragging.x, dragging.y);
 			else selectedId = selectedId === done.token.id ? undefined : done.token.id;
 			dragging = null;
@@ -146,6 +179,13 @@
 				place(selected, at.x, at.y);
 			} else selectedId = undefined;
 		}
+	}
+
+	/** Where a ruler end goes: a token's centre, or the middle of the square under the pointer. */
+	function pointAt(event: PointerEvent, token?: Token): Point {
+		if (token) return { x: token.x, y: token.y };
+		const at = toMap(event.clientX, event.clientY);
+		return clampToMap(snap(grid, at.x, at.y), width, height);
 	}
 
 	function cancel(event: PointerEvent) {
@@ -185,6 +225,7 @@
 <div class="board">
 	<div
 		class="viewport"
+		class:measuring
 		bind:this={viewport}
 		role="application"
 		aria-label="Battle map. Drag to pan, pinch or scroll to zoom."
@@ -227,10 +268,25 @@
 						<text dy="0.35em" font-size={r * 0.8}>{initials(token.label)}</text>
 					</g>
 				{/each}
+				{#if ruler}
+					<g class="ruler" aria-hidden="true">
+						<line x1={ruler.from.x} y1={ruler.from.y} x2={ruler.to.x} y2={ruler.to.y} />
+						<circle cx={ruler.from.x} cy={ruler.from.y} r={grid.size * 0.12} />
+						{#if !ruler.pending}<circle cx={ruler.to.x} cy={ruler.to.y} r={grid.size * 0.12} />{/if}
+					</g>
+				{/if}
 			</svg>
 		</div>
 	</div>
+	{#if measuring}
+		<p class="readout" role="status">
+			{#if ruler && !ruler.pending && measured !== null}{describe(measured)}
+			{:else if ruler}Now tap where to measure to.
+			{:else}Drag, or tap a start and then an end.{/if}
+		</p>
+	{/if}
 	<div class="zoom" aria-label="Zoom">
+		<button type="button" aria-pressed={measuring} onclick={() => (measuring = !measuring)}>RULER</button>
 		<button type="button" aria-label="Zoom in" onclick={() => zoomButton(1.25)}>+</button>
 		<button type="button" aria-label="Zoom out" onclick={() => zoomButton(0.8)}>−</button>
 		<button type="button" aria-label="Fit the map" onclick={() => { touched = false; fit(); }}>FIT</button>
@@ -264,6 +320,15 @@
 	.token.hidden .face { stroke-dasharray: 6 4; }
 	.ring { fill: none; stroke: var(--red-soft); stroke-width: 3; stroke-dasharray: 8 5; vector-effect: non-scaling-stroke; }
 	.token:focus-visible .face { stroke: var(--bright); stroke-width: 6; }
+	.viewport.measuring { cursor: crosshair; }
+	.ruler line { stroke: var(--bright); stroke-width: 3; stroke-dasharray: 10 6; vector-effect: non-scaling-stroke; }
+	.ruler circle { fill: var(--red); stroke: var(--bright); stroke-width: 2; vector-effect: non-scaling-stroke; }
+	.readout {
+		position: absolute; left: 0.5rem; top: 0.5rem; right: 0.5rem; margin: 0; width: fit-content; max-width: calc(100% - 1rem);
+		padding: 0.35rem 0.6rem; background: var(--bg-1); border: 1px solid var(--frame); color: var(--value);
+		font-family: var(--f-label); letter-spacing: 0.05em; pointer-events: none;
+	}
 	.zoom { position: absolute; right: 0.5rem; bottom: 0.5rem; display: flex; gap: 0.35rem; }
 	.zoom button { min-width: 44px; min-height: 44px; background: var(--bg-1); }
+	.zoom button[aria-pressed='true'] { border-color: var(--red); color: var(--bright); }
 </style>

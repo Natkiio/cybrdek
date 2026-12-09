@@ -30,6 +30,15 @@ export function cellOf(grid: Grid, px: number, py: number): { col: number; row: 
 	return { col: Math.floor((px - grid.x) / grid.size), row: Math.floor((py - grid.y) / grid.size) };
 }
 
+/**
+ * Whole squares between two snapped points (token centres or square centres).
+ * A diagonal step counts as one square, as in Cyberpunk RED, so this is the
+ * larger of the two axis distances.
+ */
+export function squaresBetween(grid: Grid, a: { x: number; y: number }, b: { x: number; y: number }): number {
+	return Math.max(Math.round(Math.abs(a.x - b.x) / grid.size), Math.round(Math.abs(a.y - b.y) / grid.size));
+}
+
 /** One step for a keyboard move: a whole square in a direction, snapped. */
 export function step(grid: Grid, from: { x: number; y: number }, dx: number, dy: number, squares = 1) {
 	return snap(grid, from.x + dx * grid.size, from.y + dy * grid.size, squares);
