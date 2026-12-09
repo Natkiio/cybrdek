@@ -21,7 +21,10 @@ export interface Architecture {
 	name: string;
 	gmNotes: string;
 	floors: NetFloor[];
+	entranceId?: string | null;
+	connections?: NetConnection[];
 }
+export interface NetConnection { from: string; to: string }
 export type PlayerEntry = Omit<NetEntry, 'gmNotes' | 'dv'>;
 export interface PlayerFloor {
 	id: string;
@@ -51,6 +54,15 @@ export const newFloor = (id: string, label: string): NetFloor => ({
 	gmNotes: '',
 	entries: []
 });
+/** Old snapshots have no graph fields; their floor order is the original path. */
+export function withLinearGraph(a: Architecture): Architecture {
+	if (a.entranceId !== undefined || a.connections !== undefined) return a;
+	return {
+		...a,
+		entranceId: a.floors[0]?.id ?? null,
+		connections: a.floors.slice(1).map((floor, i) => ({ from: a.floors[i].id, to: floor.id }))
+	};
+}
 export const newEntry = (id: string, type: EntryType): NetEntry => ({
 	id,
 	type,
@@ -111,5 +123,43 @@ export function architectureProblem(a: Architecture): string | null {
 				return 'Choose a valid security reference; ICE and demons do not use a DV.';
 		}
 	}
+	const graph = withLinearGraph(a);
+	if (graph.entranceId === undefined || !Array.isArray(graph.connections))
+		return 'The entrance and connections must both be present.';
+	const floorIds = new Set(a.floors.map((f) => f.id));
+	if ((a.floors.length === 0 && graph.entranceId !== null) ||
+		(a.floors.length > 0 && !floorIds.has(graph.entranceId ?? '')))
+		return 'Choose one entrance floor.';
+	const outgoing = new Map<string, string[]>();
+	const incoming = new Map<string, number>();
+	const edges = new Set<string>();
+	for (const edge of graph.connections) {
+		if (!edge || !floorIds.has(edge.from) || !floorIds.has(edge.to) || edge.from === edge.to)
+			return 'Every connection must join two different floors.';
+		const key = JSON.stringify([edge.from, edge.to]);
+		if (edges.has(key)) return 'Remove duplicate connections.';
+		edges.add(key);
+		const next = [...(outgoing.get(edge.from) ?? []), edge.to];
+		if (next.length > 2) return 'A floor can fork to at most two exits.';
+		outgoing.set(edge.from, next);
+		incoming.set(edge.to, (incoming.get(edge.to) ?? 0) + 1);
+	}
+	if (graph.entranceId !== null && (incoming.get(graph.entranceId) ?? 0) !== 0)
+		return 'The entrance cannot have an incoming connection.';
+	for (const id of floorIds)
+		if (id !== graph.entranceId && !incoming.has(id)) return 'Connect every floor from the entrance.';
+	const visited = new Set<string>();
+	const active = new Set<string>();
+	function walk(id: string): boolean {
+		if (active.has(id)) return false;
+		if (visited.has(id)) return true;
+		active.add(id);
+		for (const to of outgoing.get(id) ?? []) if (!walk(to)) return false;
+		active.delete(id);
+		visited.add(id);
+		return true;
+	}
+	if (graph.entranceId && !walk(graph.entranceId)) return 'Connections cannot form a cycle.';
+	if (visited.size !== floorIds.size) return 'Every floor must be reachable from the entrance.';
 	return null;
 }
