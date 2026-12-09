@@ -166,3 +166,44 @@ test('a token the GM hides disappears for players as soon as the table signal ti
 	// Well inside the 30 s poll: the signal alone made the page refetch.
 	await expect(tokenNamed(page, 'Ganger')).toHaveCount(0, { timeout: 3000 });
 });
+
+test('the ruler measures in squares and metres, and reads a weapon’s DV', async ({ page }) => {
+	await page.setViewportSize({ width: 360, height: 800 });
+	const state = world();
+	await setup(page, 'player', state);
+	await page.goto('/vtt');
+	await expect(tokenNamed(page, 'Rook')).toBeVisible();
+	const readout = page.locator('.readout');
+
+	// Select your token, then turn the ruler on: it starts from the token.
+	await tokenNamed(page, 'Rook').click();
+	await page.getByRole('button', { name: 'RULER' }).click();
+	await expect(page.getByRole('button', { name: 'RULER' })).toHaveAttribute('aria-pressed', 'true');
+	await expect(readout).toHaveText('Now tap where to measure to.');
+	// Four squares right is 8 m: past point blank.
+	await tapRightOf(page, 'Rook', 4);
+	await expect(readout).toHaveText('4 SQ · 8 M');
+	// The ruler measures, it never moves anything.
+	expect(state.moves).toEqual([]);
+
+	await page.getByLabel('Weapon').selectOption('heavy-pistol');
+	await expect(readout).toHaveText('4 SQ · 8 M · DV 15');
+	await page.getByLabel('Weapon').selectOption('assault-rifle');
+	await page.getByLabel('Autofire').check();
+	await expect(readout).toHaveText('4 SQ · 8 M · DV 20 AUTOFIRE');
+
+	// Drag to measure: Rook to Ganger is 8 across and 2 down, so 8 squares (diagonals count as one).
+	const from = (await tokenNamed(page, 'Rook').boundingBox())!;
+	const to = (await tokenNamed(page, 'Ganger').boundingBox())!;
+	await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 5 });
+	await page.mouse.up();
+	await expect(readout).toHaveText('8 SQ · 16 M · DV 17 AUTOFIRE');
+	expect(state.moves).toEqual([]);
+
+	// Off again: tapping a square moves the selected token as before.
+	await page.getByRole('button', { name: 'RULER' }).click();
+	await expect(readout).toHaveCount(0);
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});

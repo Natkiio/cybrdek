@@ -13,6 +13,9 @@
 		updateScene, updateToken, watchTable, type NewToken, type Scene, type Token
 	} from '#lib/vtt/api.ts';
 	import type { Grid } from '#lib/vtt/grid.ts';
+	import { WEAPON_TYPES, gearOf, type GearItem } from '#lib/rulesets/red/gear.ts';
+	import { METRES_PER_SQUARE, hasRange, rangeDv, type FireMode } from '#lib/rulesets/red/range.ts';
+	import { getCharacter } from '#lib/storage/characters.ts';
 
 	let { campaignId, userId }: { campaignId: string; userId: string } = $props();
 
@@ -36,6 +39,38 @@
 	);
 	const selected = $derived(tokens.find((t) => t.id === selectedId));
 	const mine = $derived(tokens.filter((t) => t.ownerId === userId && !t.hidden));
+
+	// ---- the ruler's range readout (#178) ----
+	let measuring = $state(false);
+	let rangeType = $state(''); // a WeaponType id, or '' for distance only
+	let fireMode = $state<FireMode>('single');
+	let myWeapons = $state.raw<GearItem[]>([]);
+	const rangedTypes = WEAPON_TYPES.filter((w) => hasRange(w.id));
+	const canAutofire = $derived(hasRange(rangeType, 'autofire'));
+
+	// The ranged weapons on your own characters' sheets on this device, listed first.
+	const myCharacterIds = $derived([...new Set(mine.map((t) => t.characterId).filter((id): id is string => !!id))].join(','));
+	$effect(() => {
+		const ids = myCharacterIds ? myCharacterIds.split(',') : [];
+		let stale = false;
+		void Promise.all(ids.map((id) => getCharacter(id))).then((sheets) => {
+			if (stale) return;
+			myWeapons = sheets.flatMap((c) => (c ? gearOf(c.extra) : []))
+				.filter((g) => g.kind === 'weapon' && hasRange(g.weaponType));
+		});
+		return () => { stale = true; };
+	});
+
+	function describe(squares: number) {
+		const metres = squares * METRES_PER_SQUARE;
+		let text = `${squares} SQ · ${metres} M`;
+		if (rangeType) {
+			const mode = canAutofire ? fireMode : 'single';
+			const dv = rangeDv(rangeType, metres, mode);
+			text += dv === null ? ' · OUT OF RANGE' : ` · DV ${dv}${mode === 'autofire' ? ' AUTOFIRE' : ''}`;
+		}
+		return text;
+	}
 
 	const canMove = (token: Token) => isGm || (token.ownerId === userId && !token.hidden);
 
@@ -155,7 +190,7 @@
 	<div class="board-area">
 		{#if scene && image && grid}
 			<BattleBoard imageUrl={image.url} width={image.width} height={image.height} {grid} {tokens}
-				bind:selectedId {canMove} onmove={moved} />
+				bind:selectedId bind:measuring {canMove} onmove={moved} {describe} />
 		{:else if scene && imageMissing}
 			<p class="empty">The map for “{scene.name}” can't be loaded. Check your connection.</p>
 		{:else if scene}
@@ -174,6 +209,34 @@
 		<p class="status" role="status">{status}</p>
 		{#if !isGm && mine.length}
 			<p class="dim small">Your token: tap it, then tap a square. Or drag it. On a keyboard, Tab to it and use the arrow keys.</p>
+		{/if}
+		{#if measuring}
+			<fieldset class="range">
+				<legend>RANGE</legend>
+				<label>
+					<span>Weapon</span>
+					<select bind:value={rangeType}>
+						<option value="">Distance only</option>
+						{#if myWeapons.length}
+							<optgroup label="Your weapons">
+								{#each myWeapons as weapon (weapon.id)}
+									<option value={weapon.weaponType}>{weapon.name}</option>
+								{/each}
+							</optgroup>
+						{/if}
+						<optgroup label="Weapon types">
+							{#each rangedTypes as type (type.id)}
+								<option value={type.id}>{type.name}{type.id === 'shotgun' ? ' (slug)' : ''}</option>
+							{/each}
+						</optgroup>
+					</select>
+				</label>
+				{#if canAutofire}
+					<label class="check"><input type="checkbox" checked={fireMode === 'autofire'}
+						onchange={(e) => (fireMode = e.currentTarget.checked ? 'autofire' : 'single')} /> Autofire</label>
+				{/if}
+				<p class="dim small">A square is 2 m; a diagonal counts as one square.</p>
+			</fieldset>
 		{/if}
 		{#if isGm}
 			<VttGmPanel {maps} {scenes} {scene} {tokens} {party} {selected} {busy} bind:grid={draftGrid}
@@ -209,6 +272,12 @@
 	.status { min-height: 1.2em; margin: 0; color: var(--red-soft); }
 	.dim { color: var(--muted); }
 	.small { font-size: 0.8rem; }
+	.range { display: grid; gap: 0.4rem; margin: 0; padding: 0.5rem 0.75rem 0.6rem; border: 1px solid var(--frame-dim); min-width: 0; }
+	.range legend { font-family: var(--f-label); font-size: 0.75rem; color: var(--muted); letter-spacing: 0.08em; }
+	.range label { display: grid; gap: 0.2rem; }
+	.range label.check { display: flex; align-items: center; gap: 0.5rem; min-height: 44px; }
+	.range select { min-height: 44px; max-width: 100%; }
+	.range p { margin: 0; }
 	@media (min-width: 900px) {
 		.table { grid-template-columns: minmax(0, 1fr) 24rem; grid-template-rows: 1fr; height: calc(100dvh - 7rem); }
 		.board-area { min-height: 0; }
