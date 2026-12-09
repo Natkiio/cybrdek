@@ -2,6 +2,8 @@
 	import { onMount, untrack } from 'svelte';
 	import Panel from '#lib/components/Panel.svelte';
 	import MapDrawer from '#lib/components/map/MapDrawer.svelte';
+	import ShopMenu from '#lib/components/map/ShopMenu.svelte';
+	import PlayerPinEditor from '#lib/components/map/PlayerPinEditor.svelte';
 	import MapFinder from '#lib/components/map/MapFinder.svelte';
 	import CityMap, { type MapFocus } from '#lib/components/map/CityMap.svelte';
 	import DistrictEditor from '#lib/components/map/DistrictEditor.svelte';
@@ -40,6 +42,9 @@
 	} from '#lib/map/pins.ts';
 	import { campaign, VOYAGE_CITY_ID } from '#lib/campaigns/current.svelte.ts';
 	import { gm } from '#lib/supabase/gm.svelte.ts';
+	import { containsPoint } from '#lib/map/geometry.ts';
+	import { deletePlayerPin, listPlayerPins, pinProblems, playerPinsEnabled, savePlayerPin, setPlayerPinsEnabled,
+		type PlayerPin, type PlayerPinDraft, PARTY_PIN_LABELS } from '#lib/map/player-pins.ts';
 
 	// Voyage City has its built-in map and districts. Any other campaign shows its
 	// GM's active uploaded map (#62); its pins belong to that map.
@@ -56,6 +61,12 @@
 
 	let entries = $state<LoreEntry[]>([]);
 	let pins = $state<MapPin[]>([]);
+	let partyPins = $state<PlayerPin[]>([]);
+	let partyEnabled = $state(false);
+	let layer = $state<'gm' | 'party'>('gm');
+	let selectedPartyId = $state<string | undefined>();
+	let partyDraft = $state<PlayerPinDraft | null>(null);
+	let partyDraftId = $state<string | undefined>();
 	let overrides = $state<DistrictOverride[]>([]);
 
 	let selectedDistrictId = $state<string | undefined>();
@@ -63,10 +74,10 @@
 	// GM editing state: a pin draft being edited, and whether the next tap places/moves it.
 	let draft = $state<PinDraft | null>(null);
 	let draftId = $state<string | undefined>();
-	let tapMode = $state<'none' | 'place' | 'move'>('none');
+	let tapMode = $state<'none' | 'place' | 'move' | 'party-place' | 'party-move'>('none');
 	let busy = $state(false);
 	let error = $state('');
-	let drawer = $state<'finder' | 'layers' | 'pin' | 'district' | null>(null);
+	let drawer = $state<'finder' | 'layers' | 'pin' | 'district' | 'shop' | 'party-pin' | null>(null);
 	let outlines = $state(false);
 	let showPins = $state(true);
 	let mapFocus = $state<MapFocus | null>(null);
@@ -116,10 +127,16 @@
 	// The menu always shows a whole district; a tapped ward is highlighted in it.
 	const menuDistrict = $derived(selectedDistrict ? districtOf(selectedDistrict, districts) : undefined);
 	const menuPlaces = $derived(menuDistrict ? placesInDistrict(menuDistrict, districts, visiblePins) : undefined);
+	const partyInDistrict = $derived(menuDistrict && layer === 'party' && !gm.isGm
+		? partyPins.filter((p) => containsPoint(menuDistrict.polygon, [p.x, p.y])) : []);
 	const loreForArea = (area: District) => resolveDistrict(area, overrideFor(area.id), entries).lore;
 	const selectedPin = $derived(visiblePins.find((p) => p.id === selectedPinId));
 	const selectedPinLore = $derived(selectedPin ? pinLore(selectedPin, entries) : null);
-	const shownPins = $derived(showPins ? visiblePins.filter(p => p.id !== draftId) : []);
+	const shownPins = $derived(showPins && (gm.isGm || layer === 'gm') ? visiblePins.filter(p => p.id !== draftId) : []);
+	const shownPartyPins = $derived(showPins && layer === 'party' && !gm.isGm && partyEnabled
+		? partyPins.filter((p) => p.id !== partyDraftId) : []);
+	const selectedParty = $derived(shownPartyPins.find((p) => p.id === selectedPartyId));
+	const selectedPartyLore = $derived(entries.find((e) => e.id === selectedParty?.lore_entry_id));
 
 	// ---- loading: everything again when GM mode changes (RLS decides what we get)
 	const latest = latestOnly();
@@ -148,6 +165,9 @@
 			selectedDistrictId = undefined;
 			mapFocus = null;
 			pins = [];
+			partyPins = [];
+			selectedPartyId = undefined;
+			closePartyDraft();
 			savedAreas = null;
 			editingAreas = false;
 		}
@@ -211,17 +231,22 @@
 		}
 		if (!current()) return;
 		const mapId = campaignId === VOYAGE_CITY_ID ? null : (uploaded?.map.id ?? undefined);
-		const [lore, pinRows, overrideRows, areaRows] = await Promise.all([
+		const [lore, pinRows, overrideRows, areaRows, enabled, partyRows] = await Promise.all([
 			listEntries(),
 			mapId === undefined ? Promise.resolve([]) : listPins(mapId),
 			campaignId === VOYAGE_CITY_ID ? listDistrictOverrides() : Promise.resolve([]),
-			mapId === undefined ? Promise.resolve({ saved: null, offline: false }) : loadAreas(campaignId, mapId)
+			mapId === undefined ? Promise.resolve({ saved: null, offline: false }) : loadAreas(campaignId, mapId),
+			gm.userId ? playerPinsEnabled(campaignId, gm.isGm) : Promise.resolve(false),
+			gm.userId && !gm.isGm && mapId !== undefined ? listPlayerPins(campaignId, mapId) : Promise.resolve([])
 		]);
 		if (!current()) return;
 		savedAreas = areaRows.saved;
 		areasOffline = areaRows.offline;
 		entries = lore.entries;
 		pins = pinRows;
+		partyEnabled = enabled;
+		partyPins = enabled && !gm.isGm ? partyRows : [];
+		if (!enabled || gm.isGm) { layer = 'gm'; selectedPartyId = undefined; }
 		overrides = overrideRows;
 		mapStatus = mapStatus === 'loading' ? 'ready' : mapStatus;
 	}
@@ -235,6 +260,14 @@
 		// Wait until we know who's signed in: the offline copy of a campaign's
 		// map is kept per account, so looking before then finds the wrong one.
 		if (!gm.ready) return;
+		untrack(() => {
+			// RLS protects the request; clear the previous account's party data before it returns.
+			partyPins = [];
+			selectedPartyId = undefined;
+			partyEnabled = false;
+			layer = 'gm';
+			closePartyDraft();
+		});
 		if (!isGm) {
 			untrack(() => {
 				// Leaving GM mode: drop GM-only things from screen now.
@@ -244,6 +277,7 @@
 				if (drawer === 'district') drawer = null;
 			});
 		}
+		if (isGm) untrack(() => { partyPins = []; selectedPartyId = undefined; layer = 'gm'; closePartyDraft(); });
 		untrack(() => void load());
 	});
 
@@ -263,6 +297,15 @@
 
 	// ---- map interaction
 	function tapped(point: Point): boolean {
+		if (!gm.isGm && partyEnabled && (tapMode === 'party-place' || tapMode === 'party-move')) {
+			if (tapMode === 'party-place') {
+				partyDraft = { x: point[0], y: point[1], label: '', note: '', category: 'note', lore_entry_id: null };
+				partyDraftId = undefined;
+			} else if (partyDraft) partyDraft = { ...partyDraft, x: point[0], y: point[1] };
+			tapMode = 'none';
+			drawer = 'party-pin';
+			return true;
+		}
 		if (!gm.isGm || tapMode === 'none') return false;
 		if (tapMode === 'place') {
 			draft = { x: point[0], y: point[1], label: '', lore_entry_id: null, visible: false, category: 'other' };
@@ -277,6 +320,71 @@
 
 	function openPin(pin: MapPin) {
 		selectedPinId = pin.id;
+		selectedPartyId = undefined;
+	}
+
+	function openPartyPin(pin: PlayerPin) {
+		selectedPartyId = pin.id;
+		selectedPinId = undefined;
+	}
+
+	function editPartyPin(pin: PlayerPin) {
+		if (pin.author_id !== gm.userId) return;
+		partyDraft = { x: pin.x, y: pin.y, label: pin.label, note: pin.note,
+			category: pin.category, lore_entry_id: pin.lore_entry_id };
+		partyDraftId = pin.id;
+		error = '';
+		drawer = 'party-pin';
+	}
+
+	async function savePartyDraft() {
+		if (!partyDraft || !currentMap || !partyEnabled || gm.isGm) return;
+		const problems = pinProblems(partyDraft, currentMap);
+		if (problems.length) { error = problems.join(' '); return; }
+		const campaignId = campaign.id, mapId = currentMapId;
+		busy = true;
+		const result = await savePlayerPin(campaignId, mapId, partyDraft, partyDraftId);
+		busy = false;
+		if (campaignId !== campaign.id || mapId !== currentMapId) return;
+		if ('error' in result) { error = result.error; return; }
+		partyPins = [...partyPins.filter((p) => p.id !== result.pin.id), result.pin];
+		selectedPartyId = result.pin.id;
+		closePartyDraft();
+	}
+
+	async function removePartyDraft() {
+		if (!partyDraftId) return;
+		const id = partyDraftId, campaignId = campaign.id;
+		busy = true;
+		const problem = await deletePlayerPin(id);
+		busy = false;
+		if (campaignId !== campaign.id) return;
+		if (problem) { error = problem; return; }
+		partyPins = partyPins.filter((p) => p.id !== id);
+		selectedPartyId = undefined;
+		closePartyDraft();
+	}
+
+	function closePartyDraft() {
+		if (drawer === 'party-pin') drawer = null;
+		partyDraft = null;
+		partyDraftId = undefined;
+		if (tapMode === 'party-place' || tapMode === 'party-move') tapMode = 'none';
+		error = '';
+	}
+
+	async function changePartySetting(enabled: boolean) {
+		busy = true;
+		const problem = await setPlayerPinsEnabled(campaign.id, enabled);
+		busy = false;
+		if (problem) { error = problem; return; }
+		partyEnabled = enabled;
+	}
+
+	function selectLayer(next: 'gm' | 'party') {
+		layer = next;
+		selectedPinId = undefined;
+		selectedPartyId = undefined;
 	}
 
 	function editPin(pin: MapPin) {
@@ -365,7 +473,16 @@
 					<circle cx={pin.x} cy={pin.y} r={9 / scale} class="dot" style:stroke-width={2.5 / scale} />
 				</g>
 			{/each}
+			{#each shownPartyPins as pin (pin.id)}
+				<!-- Party pins have their own RLS table and a distinct marker. -->
+				<!-- svelte-ignore a11y_click_events_have_key_events -->
+				<g data-map-interactive class="party-marker" class:selected={pin.id === selectedPartyId} onclick={() => openPartyPin(pin)} role="button" tabindex="-1">
+					<circle cx={pin.x} cy={pin.y} r={22 / scale} class="hit" />
+					<circle cx={pin.x} cy={pin.y} r={10 / scale} class="dot" style:stroke-width={2.5 / scale} />
+				</g>
+			{/each}
 			{#if draft}<circle cx={draft.x} cy={draft.y} r={11 / scale} class="draft" style:stroke-width={2.5 / scale} />{/if}
+			{#if partyDraft}<circle cx={partyDraft.x} cy={partyDraft.y} r={11 / scale} class="draft" style:stroke-width={2.5 / scale} />{/if}
 		{/snippet}
 		{#if editingAreas && gm.isGm}
 			<!-- GM: draw and edit this map's districts and wards. Each SAVE AREA saves the whole set. -->
@@ -383,13 +500,25 @@
 			{outlines} focus={mapFocus} bind:selectedId={selectedDistrictId}
 			onselect={(area) => {
 				selectedPinId = undefined;
+				selectedPartyId = undefined;
 				// Districts are what you tap; a ward selects its district (the card lists its wards).
 				focusWardId = area?.kind === 'ward' ? area.id : undefined;
 				if (area?.kind === 'ward' && area.parentId) selectedDistrictId = area.parentId;
 			}} ontap={tapped} overlay={pinMarkers} />
 		{/if}
-		{#if !draft && tapMode === 'none' && !editingAreas}
-			{#if selectedPin}
+		{#if !draft && !partyDraft && tapMode === 'none' && !editingAreas}
+			{#if selectedParty && layer === 'party'}
+				<aside class="selection pin-card" aria-label="Selected party pin" aria-live="polite">
+					<button class="close" type="button" aria-label="Close party pin card" onclick={() => selectedPartyId = undefined}>×</button>
+					<span class="kicker">PARTY PIN · {PARTY_PIN_LABELS[selectedParty.category]}</span>
+					<h2>{selectedParty.label}</h2>
+					{#if selectedParty.note}<p>{selectedParty.note}</p>{/if}
+					<div class="card-actions">
+						{#if selectedPartyLore}<a class="read" href="/lore/{selectedPartyLore.slug}">READ LORE →</a>{/if}
+						{#if selectedParty.author_id === gm.userId}<button type="button" onclick={() => editPartyPin(selectedParty)}>EDIT PARTY PIN</button>{/if}
+					</div>
+				</aside>
+			{:else if selectedPin}
 				<aside class="selection pin-card" aria-label="Selected place" aria-live="polite">
 					<button class="close" type="button" aria-label="Close place card" onclick={() => selectedPinId = undefined}>×</button>
 					<span class="kicker">PLACE</span>
@@ -398,6 +527,7 @@
 					{#if selectedPinLore?.summary}<p>{selectedPinLore.summary}</p>{/if}
 					<div class="card-actions">
 						{#if selectedPinLore}<a class="read" href="/lore/{selectedPinLore.slug}">READ LORE →</a>{/if}
+						{#if selectedPin.category === 'shop'}<button type="button" aria-haspopup="dialog" onclick={() => drawer = 'shop'}>[ SHOP ]</button>{/if}
 						{#if gm.isGm}<button type="button" onclick={() => editPin(selectedPin)}>EDIT PIN</button>{/if}
 					</div>
 				</aside>
@@ -405,6 +535,7 @@
 				<aside class="selection" aria-label="Selected district" aria-live="polite">
 					<DistrictMenu places={menuPlaces} {focusWardId}
 						{selectedPinId} isGm={gm.isGm} loreFor={loreForArea} pinLore={(pin) => pinLore(pin, entries)} onpick={openPin}
+						partyPins={partyInDistrict} onpickParty={openPartyPin}
 						onclose={() => selectedDistrictId = undefined} />
 					{#if gm.isGm && isVoyage}<button class="edit-district" type="button" onclick={() => drawer = 'district'}>EDIT DISTRICT</button>{/if}
 				</aside>
@@ -414,11 +545,12 @@
 	</div>
 	<div class="dock">
 		{#if tapMode !== 'none'}
-			<p role="status">{tapMode === 'move' ? 'TAP TO MOVE PIN' : 'TAP THE MAP…'}</p>
-			<button type="button" onclick={closeDraft}>CANCEL</button>
+			<p role="status">{tapMode === 'move' || tapMode === 'party-move' ? 'TAP TO MOVE PIN' : 'TAP THE MAP…'}</p>
+			<button type="button" onclick={() => { closeDraft(); closePartyDraft(); }}>CANCEL</button>
 		{:else}
 			<button class="find" type="button" aria-haspopup="dialog" disabled={!currentMap} onclick={() => drawer = 'finder'}>⌕ &nbsp; Find a place</button>
 			{#if gm.isGm && currentMap}<button class="add" type="button" onclick={() => { closeDraft(); tapMode = 'place'; }}>+ PIN</button>{/if}
+			{#if !gm.isGm && partyEnabled && currentMap && layer === 'party'}<button class="add" type="button" onclick={() => { closePartyDraft(); tapMode = 'party-place'; }}>+ PARTY PIN</button>{/if}
 		{/if}
 	</div>
 </div>
@@ -430,9 +562,20 @@
 </MapDrawer>
 <MapDrawer open={drawer === 'layers'} title="Layers" onclose={() => drawer = null}>
 	<div class="layer-options">
+		{#if !gm.isGm && partyEnabled}
+			<div class="layer-choice" aria-label="Pin layer">
+				<button type="button" aria-pressed={layer === 'gm'} onclick={() => selectLayer('gm')}>GM PLACES</button>
+				<button type="button" aria-pressed={layer === 'party'} onclick={() => selectLayer('party')}>PARTY PINS</button>
+			</div>
+		{/if}
 		<label><input type="checkbox" bind:checked={showPins} /> Places & pins</label>
 		{#if districts.length}<label><input type="checkbox" bind:checked={outlines} /> District outlines</label>{/if}
 	</div>
+	{#if gm.isGm && gm.userId}
+		<label class="setting"><input type="checkbox" checked={partyEnabled} disabled={busy} onchange={(e) => void changePartySetting(e.currentTarget.checked)} /> ALLOW PLAYER MAP PINS</label>
+		<p class="dim small">Players share these pins with each other. GM accounts cannot read them.</p>
+		{#if error}<p class="error" role="alert">{error}</p>{/if}
+	{/if}
 	{#if gm.isGm && currentMap}
 		<button type="button" class="edit-areas" onclick={() => { drawer = null; selectedDistrictId = undefined; selectedPinId = undefined; editingAreas = true; }}>EDIT DISTRICTS & WARDS</button>
 		<p class="dim small">{districts.length ? `${districts.filter((a) => a.kind === 'district').length} districts · ${districts.filter((a) => a.kind === 'ward').length} wards on this map.` : 'No districts on this map yet. Draw some to make it clickable.'}{areasOffline ? ' Offline: showing this device’s last copy.' : ''}</p>
@@ -442,10 +585,23 @@
 		<MapManager campaignId={campaign.id} {maps} onchange={() => void load()} isGm={gm.isGm} userId={gm.userId} canUpload={gm.isGm || canUpload} {playersUpload} />
 	{/if}
 </MapDrawer>
+<MapDrawer open={drawer === 'party-pin' && !!partyDraft && !gm.isGm} title="Party pin" onclose={closePartyDraft}>
+	{#if partyDraft && currentMap && !gm.isGm}
+		{#key partyDraftId ?? 'new'}<PlayerPinEditor map={currentMap} bind:draft={partyDraft} entries={entries.filter((e) => e.visible)}
+			isNew={!partyDraftId} {busy} {error} onsave={savePartyDraft} ondelete={removePartyDraft}
+			onmove={() => { tapMode = 'party-move'; drawer = null; }} oncancel={closePartyDraft} />{/key}
+	{/if}
+</MapDrawer>
 <MapDrawer open={drawer === 'pin' && !!draft && gm.isGm} title="Pin details" onclose={closeDraft}>
 	{#if gm.isGm && draft && currentMap}
 		{#key draftId ?? 'new'}<PinEditor map={currentMap} bind:draft isNew={!draftId} {entries} moving={tapMode === 'move'} {busy} {error}
 			onsave={saveDraft} ondelete={removeDraft} onmove={() => { tapMode = 'move'; drawer = null; }} oncancel={closeDraft} />{/key}
+	{/if}
+</MapDrawer>
+<!-- Night Market (#77): a shop pin's stock opens here, never on a page of its own. -->
+<MapDrawer open={drawer === 'shop' && selectedPin?.category === 'shop'} title={selectedPin?.label ?? 'Shop'} onclose={() => drawer = null}>
+	{#if drawer === 'shop' && selectedPin?.category === 'shop'}
+		{#key selectedPin.id}<ShopMenu pinId={selectedPin.id} campaignId={campaign.id} isGm={gm.isGm} userId={gm.userId} />{/key}
 	{/if}
 </MapDrawer>
 <MapDrawer open={drawer === 'district' && gm.isGm && !!selectedDistrict} title="District details" onclose={() => drawer = null}>
@@ -492,5 +648,12 @@
 	:global(.pin .dot) { fill: var(--bright); stroke: var(--bg-0); }
 	:global(.pin.hidden .dot) { fill: var(--bg-1); stroke: var(--bright); stroke-dasharray: 2 2; }
 	:global(.pin.selected .dot) { fill: var(--red); }
+	:global(.party-marker) { cursor: pointer; }
+	:global(.party-marker .hit) { fill: transparent; }
+	:global(.party-marker .dot) { fill: var(--bg-0); stroke: var(--bright); }
+	:global(.party-marker.selected .dot) { fill: var(--red); }
+	.layer-choice { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+	.layer-choice [aria-pressed='true'] { border-color: var(--bright); color: var(--bright); }
+	.setting { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.75rem; min-height: 44px; }
 	:global(circle.draft) { fill: var(--red); stroke: var(--value); pointer-events: none; }
 </style>
