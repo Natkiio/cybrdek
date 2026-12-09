@@ -1,15 +1,16 @@
 <script lang="ts">
 	import type { Architecture, NetConnection } from '#lib/net/architecture.ts';
-	let { draft }: { draft: Architecture } = $props();
+	import { staircaseRows } from '#lib/net/staircase.ts';
+	let { draft = $bindable() }: { draft: Architecture } = $props();
 	let from = $state('');
 	let to = $state('');
 	const connections = $derived(draft.connections ?? []);
-	const spots = $derived(draft.floors.map((floor, index) => {
-		const incoming = connections.find((edge) => edge.to === floor.id);
-		const siblings = incoming ? connections.filter((edge) => edge.from === incoming.from) : [];
-		const forkIndex = siblings.findIndex((edge) => edge.to === floor.id);
-		return { id: floor.id, label: floor.label, x: siblings.length === 2 ? (forkIndex === 0 ? 85 : 215) : 150, y: 38 + index * 75 };
-	}));
+	const rows = $derived(staircaseRows(draft.floors, connections));
+	const width = $derived(Math.max(300, ...rows.map(row => row.length * 140)));
+	const spots = $derived(rows.flatMap((row, depth) => row.map((floor, column) => ({
+		id: floor.id, label: floor.label,
+		x: width * (column + 0.5) / row.length, y: 38 + depth * 75
+	}))));
 	function spot(id: string) { return spots.find((item) => item.id === id); }
 	function connect() {
 		if (!from || !to || from === to || connections.some((edge) => edge.from === from && edge.to === to)) return;
@@ -23,7 +24,7 @@
 
 <section class="graph" aria-label="Branch graph editor">
 	<h3>BRANCHES</h3>
-	<p>Connect floors from the entrance. A floor may have two exits; paths may meet again. The preview follows the floor list order.</p>
+	<p>Connect floors from the entrance. A floor may have two exits; paths may meet again. Branches at the same depth share a row.</p>
 	<label>Entrance floor
 		<select value={draft.entranceId ?? ''} onchange={(e) => draft.entranceId = e.currentTarget.value || null}>
 			<option value="">Choose entrance</option>
@@ -46,7 +47,7 @@
 	{/if}
 	{#if spots.length}
 		<div class="preview" role="img" aria-label={`Graph preview: ${spots.map((s) => s.label).join(', ')}`}>
-			<svg viewBox={`0 0 300 ${Math.max(75, spots.length * 75)}`} aria-hidden="true">
+			<svg style:min-width={`${width}px`} viewBox={`0 0 ${width} ${Math.max(75, rows.length * 75)}`} aria-hidden="true">
 				{#each connections as edge (`${edge.from}:${edge.to}`)}
 					{@const a = spot(edge.from)}{@const b = spot(edge.to)}
 					{#if a && b}<line x1={a.x} y1={a.y} x2={b.x} y2={b.y} />{/if}
