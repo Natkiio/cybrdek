@@ -2,6 +2,7 @@
 	import type { LoreEntry } from '#lib/lore/types.ts';
 	import type { District } from '#lib/map/districts.ts';
 	import { PIN_CATEGORY_LABELS, type DistrictPlaces, type MapPin } from '#lib/map/pins.ts';
+	import { PARTY_PIN_LABELS, type PlayerPin } from '#lib/map/player-pins.ts';
 
 	// Tap a district → this menu: each ward as a header, its places underneath.
 	let {
@@ -12,6 +13,8 @@
 		loreFor,
 		pinLore,
 		onpick,
+		partyPins = [],
+		onpickParty,
 		onclose
 	}: {
 		places: DistrictPlaces;
@@ -21,6 +24,8 @@
 		loreFor: (area: District) => LoreEntry | null;
 		pinLore: (pin: MapPin) => LoreEntry | null;
 		onpick: (pin: MapPin) => void;
+		partyPins?: readonly PlayerPin[];
+		onpickParty?: (pin: PlayerPin) => void;
 		onclose: () => void;
 	} = $props();
 
@@ -86,6 +91,17 @@
 				{:else}
 					<p class="dim small">Nothing known here yet.</p>
 				{/if}
+			</div>
+		{/if}
+		{#if partyPins.length && onpickParty}
+			<div class="ward" aria-label="Party pins in this district">
+				<h3>PARTY PINS</h3>
+				<ul>{#each partyPins as pin (pin.id)}
+					<li><button type="button" class="place" onclick={() => onpickParty?.(pin)}>
+						<span class="cat">{PARTY_PIN_LABELS[pin.category]}</span>
+						<span class="name">{pin.label}</span>
+					</button></li>
+				{/each}</ul>
 			</div>
 		{/if}
 </section>
