@@ -139,7 +139,7 @@ const GAME = 'c0000000-0000-4000-8000-000000000082';
  * `hold` delays the campaign lookup until the test lets it go.
  */
 async function inCampaign(page: Page) {
-	const world = { gameDate: '2045-03-08', hold: null as Promise<void> | null };
+	const world = { gameDate: '2045-03-08', hold: null as Promise<void> | null, campaign: GAME, calendarDown: false };
 	await seed(page);
 	await page.clock.setFixedTime(new Date('2026-12-09T12:00:00')); // real time is far from the game's 2045
 	await page.context().unroute(/supabase\.co/);
@@ -148,10 +148,12 @@ async function inCampaign(page: Page) {
 		const json = (body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
 		if (url.pathname.endsWith('/characters') && url.searchParams.get('select') === 'campaign_id') {
 			if (world.hold) await world.hold;
-			return json({ campaign_id: GAME });
+			return json({ campaign_id: world.campaign });
 		}
-		if (url.pathname.endsWith('/campaign_calendar'))
-			return json([{ campaign_id: GAME, start_date: '2045-03-01', game_date: world.gameDate }]);
+		if (url.pathname.endsWith('/campaign_calendar')) {
+			if (world.calendarDown) return route.fulfill({ status: 503, contentType: 'application/json', body: '{"message":"down"}' });
+			return json(world.campaign === GAME ? [{ campaign_id: GAME, start_date: '2045-03-01', game_date: world.gameDate }] : []);
+		}
 		return json(url.pathname.includes('/auth/') ? {} : []);
 	});
 	await page.evaluate(() => localStorage.setItem('sb-hntlvhspyllaaidvxlox-auth-token', JSON.stringify({
@@ -207,3 +209,18 @@ test('a payment uses the game date as it is now, even if the GM moved it while t
 	await expect(money.locator('.log li').first()).toContainText('2045-03-20');
 	await expect(money.getByText('Rent runs on game time: Day 20, 2045-03-20.')).toBeVisible();
 });
+
+test('a payment is refused, not made on the old clock, when the character moved campaign and the new date is unknown', async ({ page }) => {
+	const world = await inCampaign(page);
+	await openSheet(page);
+	const money = panel(page);
+	await expect(money.getByText('Rent runs on game time: Day 8, 2045-03-08.')).toBeVisible();
+	// The character is moved to another campaign, whose calendar can't be read right now.
+	world.campaign = 'c0000000-0000-4000-8000-0000000000b2';
+	world.calendarDown = true;
+	await money.getByRole('button', { name: 'PAY A MONTH · 800' }).click();
+	await expect(money.getByText("Can't reach the campaign's game date yet. Try again when you're online.")).toBeVisible({ timeout: 15_000 });
+	await expect(money.getByTestId('eb')).toHaveText('1000');
+	await expect(money.getByLabel('Paid until')).toHaveValue('2045-03-10');
+});
+

@@ -73,7 +73,8 @@
 		const clock = await rentClockFor(id, gm.userId ?? null, localToday());
 		if (mine !== clockFor) return null;
 		if (clock) rentDay = clock;
-		return rentDay?.today ?? null;
+		// Only this answer counts: an older clock on screen may belong to another campaign.
+		return clock?.today ?? null;
 	}
 	let loaded = $state(false);
 	let showAllSkills = $state(false);
