@@ -21,6 +21,7 @@ function world() {
 		fog: false,
 		reveals: [] as { id: string; x: number; y: number; w: number; h: number }[],
 		revealWrites: [] as unknown[],
+		tokensDown: false,
 		tokens: [
 			{ id: 't-rook', scene_id: SCENE, label: 'Rook', owner_id: ME, character_id: 'rook', x: 245, y: 245, size: 1, color: 'white', hidden: false, revision: 1 },
 			{ id: 't-ganger', scene_id: SCENE, label: 'Ganger', owner_id: null, character_id: null, x: 805, y: 385, size: 1, color: 'red', hidden: false, revision: 1 },
@@ -65,6 +66,8 @@ async function setup(page: Page, role: 'gm' | 'player', state: ReturnType<typeof
 			return json(state.reveals);
 		}
 		if (path.endsWith('/vtt_tokens')) {
+			if (state.tokensDown && req.method() === 'GET')
+				return route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"down"}' });
 			if (req.method() === 'PATCH') {
 				const change = JSON.parse(req.postData() ?? '{}');
 				const id = url.searchParams.get('id')?.replace('eq.', '');
@@ -287,5 +290,21 @@ test('the GM turns fog on, reveals by dragging or tapping, and covers areas agai
 	await page.getByRole('button', { name: 'COVER ALL' }).click();
 	await page.getByRole('button', { name: 'COVER ALL 1?' }).click();
 	await expect.poll(() => state.revealWrites[3]).toEqual({ delete: 'all' });
+});
+
+test("a player's board clears instead of showing stale tokens when a refresh fails", async ({ page }) => {
+	const state = world();
+	await setup(page, 'player', state);
+	await page.goto('/vtt');
+	await expect(tokenNamed(page, 'Ganger')).toBeVisible();
+	state.tokensDown = true;
+	// Coming back to the tab refetches.
+	await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+	await expect(page.getByRole('status')).toHaveText('The battle table needs a connection. Try again.');
+	await expect(page.getByRole('button', { name: /^Ganger/ })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: /^Rook/ })).toHaveCount(0);
+	state.tokensDown = false;
+	await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+	await expect(tokenNamed(page, 'Ganger')).toBeVisible();
 });
 

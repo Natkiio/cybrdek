@@ -85,25 +85,29 @@
 		if (current !== request) return;
 		if (!listed.ok) {
 			status = listed.error;
+			// A player's screen never keeps what may no longer be theirs to see.
+			if (!isGm) {
+				scenes = [];
+				tokens = [];
+				reveals = [];
+			}
 			return;
 		}
-		scenes = listed.value;
-		const showing = (isGm ? scenes.find((s) => s.id === viewingId) : undefined) ?? scenes.find((s) => s.active);
-		if (!showing) {
-			tokens = [];
-			reveals = [];
-			loaded = true;
-			return;
-		}
-		const [got, areas] = await Promise.all([
-			loadTokens(showing.id),
-			showing.fog ? loadReveals(showing.id) : Promise.resolve({ ok: true as const, value: [] as Reveal[] })
-		]);
+		const showing = (isGm ? listed.value.find((s) => s.id === viewingId) : undefined) ?? listed.value.find((s) => s.active);
+		const [got, areas] = showing
+			? await Promise.all([
+				loadTokens(showing.id),
+				showing.fog ? loadReveals(showing.id) : Promise.resolve({ ok: true as const, value: [] as Reveal[] })
+			])
+			: [{ ok: true as const, value: [] as Token[] }, { ok: true as const, value: [] as Reveal[] }];
 		if (current !== request) return;
-		if (got.ok) tokens = got.value;
-		else status = got.error;
-		if (areas.ok) reveals = areas.value;
-		else status = areas.error;
+		// Scene, tokens and revealed areas change together, so one scene never shows
+		// another's tokens. If a read fails, show nothing rather than something stale:
+		// no tokens, and (under fog) everything covered.
+		scenes = listed.value;
+		tokens = got.ok ? got.value : [];
+		reveals = areas.ok ? areas.value : [];
+		status = !got.ok ? got.error : !areas.ok ? areas.error : status;
 		loaded = true;
 	}
 

@@ -50,7 +50,9 @@
 				{/if}
 			{/if}
 		</div>
-		{#if revealing}<p class="dim small">Drag a rectangle on the board, or tap a square, to reveal it.</p>{/if}
+		{#if reveals.length >= MAX_REVEALS}
+			<p class="dim small" role="status">That's the most areas a scene can have ({MAX_REVEALS}). Cover some, or use REVEAL ALL, to reveal more.</p>
+		{:else if revealing}<p class="dim small">Drag a rectangle on the board, or tap a square, to reveal it.</p>{/if}
 		{#if reveals.length}
 			<ul class="reveals" aria-label="Revealed areas">
 				{#each reveals as r, i (r.id)}

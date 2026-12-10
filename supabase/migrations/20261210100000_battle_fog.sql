@@ -3,6 +3,9 @@
 -- pixels). Tokens outside them are withheld by RLS, so they never reach a
 -- player's browser or Realtime. Each player always sees their own token.
 --
+-- Players also read only the scene on the table: a scene the GM is still
+-- preparing (its name, tokens and reveals) stays with the GM.
+--
 -- The map image itself is not redacted: campaign maps are already shared with
 -- members on the campaign map page, so the fog covers it on screen only.
 
@@ -39,8 +42,14 @@ create trigger vtt_check_reveal before insert on public.vtt_reveals
 for each row execute function public.vtt_check_reveal();
 
 alter table public.vtt_reveals enable row level security;
+-- Members on the table's scene only; the GM on any scene.
+create function public.vtt_scene_on_table(scene uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+	select exists (select 1 from public.vtt_scenes s
+		where s.id = scene and s.active and public.is_campaign_member(s.campaign_id));
+$$;
 create policy "Members see what is revealed" on public.vtt_reveals for select to authenticated
-	using ((select public.is_campaign_member(campaign_id)));
+	using ((select public.is_campaign_gm(campaign_id)) or public.vtt_scene_on_table(scene_id));
 create policy "The GM reveals areas" on public.vtt_reveals for insert to authenticated
 	with check ((select public.is_campaign_gm(campaign_id)));
 create policy "The GM covers areas again" on public.vtt_reveals for delete to authenticated
@@ -49,25 +58,32 @@ revoke all on public.vtt_reveals from public, anon, authenticated;
 grant select, delete on public.vtt_reveals to authenticated;
 grant insert (scene_id, campaign_id, x, y, w, h) on public.vtt_reveals to authenticated;
 
--- Whether a point on a scene is in view for players: no fog, or inside a
--- revealed area. Only for members of the scene's campaign.
-create function public.vtt_in_view(scene uuid, px real, py real) returns boolean
+-- Whether a player may see a token at this point: a member, on the scene that
+-- is on the table, and it's their own token, or there's no fog, or the point
+-- is inside a revealed area (a token counts by its centre).
+create function public.vtt_player_sees(scene uuid, owner uuid, px real, py real) returns boolean
 language sql stable security definer set search_path = '' as $$
 	select coalesce((
-		select not s.fog or exists (
+		select owner = auth.uid() or not s.fog or exists (
 			select 1 from public.vtt_reveals r
 			where r.scene_id = s.id and px between r.x and r.x + r.w and py between r.y and r.y + r.h)
 		from public.vtt_scenes s
-		where s.id = scene and public.is_campaign_member(s.campaign_id)
+		where s.id = scene and s.active and public.is_campaign_member(s.campaign_id)
 	), false);
 $$;
-revoke all on function public.vtt_in_view(uuid, real, real), public.vtt_check_reveal() from public, anon, authenticated;
-grant execute on function public.vtt_in_view(uuid, real, real) to authenticated;
+revoke all on function public.vtt_player_sees(uuid, uuid, real, real), public.vtt_scene_on_table(uuid), public.vtt_check_reveal()
+	from public, anon, authenticated;
+grant execute on function public.vtt_player_sees(uuid, uuid, real, real), public.vtt_scene_on_table(uuid) to authenticated;
 
 drop policy "Members see the tokens they may see" on public.vtt_tokens;
 create policy "Members see the tokens they may see" on public.vtt_tokens for select to authenticated
-	using ((select public.is_campaign_gm(campaign_id)) or ((select public.is_campaign_member(campaign_id)) and not hidden
-		and (owner_id = (select auth.uid()) or public.vtt_in_view(scene_id, x, y))));
+	using ((select public.is_campaign_gm(campaign_id))
+		or (not hidden and public.vtt_player_sees(scene_id, owner_id, x, y)));
+
+-- Players read only the scene on the table; the GM reads the ones being prepared too.
+drop policy "Members see the battle scenes" on public.vtt_scenes;
+create policy "Members see the scene on the table" on public.vtt_scenes for select to authenticated
+	using ((select public.is_campaign_gm(campaign_id)) or (active and (select public.is_campaign_member(campaign_id))));
 
 -- Revealing or covering an area changes what players see: tell them to refetch.
 create trigger vtt_tick_reveals after insert or delete on public.vtt_reveals

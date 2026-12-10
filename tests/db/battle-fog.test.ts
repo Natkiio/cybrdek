@@ -133,8 +133,33 @@ it('keeps a player moving their own token through the fog', async () => {
 	expect(await labels(PLAYER)).toEqual(['Rook']);
 });
 
-it("refuses reveals on another campaign's scene and never answers the in-view check for outsiders", async () => {
+it("refuses reveals on another campaign's scene and never answers the visibility checks for outsiders", async () => {
 	expect((await reveal(RIVAL, 0, 0, 100, 100, rivalGame)).error).toBe('23514');
 	expect((await reveal(GM, 0, 0, 0, 100)).error).toBe('23514');
-	expect((await as(RIVAL, 'select public.vtt_in_view($1, 105, 105) as v', [scene])).rows).toEqual([{ v: false }]);
+	expect((await as(RIVAL, 'select public.vtt_player_sees($1, null, 105, 105) as v', [scene])).rows).toEqual([{ v: false }]);
+	expect((await as(RIVAL, 'select public.vtt_scene_on_table($1) as v', [scene])).rows).toEqual([{ v: false }]);
+});
+
+it('keeps a scene the GM is preparing, its tokens and its reveals away from players', async () => {
+	const prep = (await as(GM, `insert into public.vtt_scenes (campaign_id, map_id, name, grid_size) values ($1, $2, 'Secret ambush', 70) returning id`,
+		[campaign, map])).rows[0].id as string;
+	await token(GM, { scene_id: prep, label: 'Assassin', x: 105, y: 105 }); // fog is off there
+	await token(GM, { scene_id: prep, label: 'Mine', owner_id: PLAYER, x: 175, y: 105 });
+	expect((await reveal(GM, 0, 0, 210, 210, campaign, prep)).error).toBeNull();
+	const sceneNames = async (user: string) => (await as(user, 'select name from public.vtt_scenes order by name')).rows.map((r) => r.name);
+	expect(await sceneNames(PLAYER)).toEqual(['Docks']);
+	expect(await sceneNames(GM)).toEqual(['Docks', 'Secret ambush']);
+	expect((await as(PLAYER, 'select label from public.vtt_tokens where scene_id = $1', [prep])).rows).toEqual([]); // not even their own
+	expect((await as(PLAYER, 'select id from public.vtt_reveals where scene_id = $1', [prep])).rows).toEqual([]);
+	expect((await as(PLAYER, 'select public.vtt_player_sees($1, null, 105, 105) as v', [prep])).rows).toEqual([{ v: false }]);
+	expect((await as(GM, 'select label from public.vtt_tokens where scene_id = $1 order by label', [prep])).rows.map((r) => r.label))
+		.toEqual(['Assassin', 'Mine']);
+
+	// Once the GM puts it on the table, players see it (fog is off there).
+	await as(GM, 'select public.vtt_set_active_scene($1, $2)', [campaign, prep]);
+	expect(await sceneNames(PLAYER)).toEqual(['Secret ambush']);
+	expect((await as(PLAYER, 'select label from public.vtt_tokens where scene_id = $1 order by label', [prep])).rows.map((r) => r.label))
+		.toEqual(['Assassin', 'Mine']);
+	// And the scene that left the table goes quiet, fog or not.
+	expect((await as(PLAYER, 'select label from public.vtt_tokens where scene_id = $1', [scene])).rows).toEqual([]);
 });
