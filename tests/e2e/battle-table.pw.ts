@@ -18,6 +18,9 @@ function world() {
 	return {
 		moves: [] as { token: string; x: number; y: number; seen: number }[],
 		patches: [] as Record<string, unknown>[],
+		fog: false,
+		reveals: [] as { id: string; x: number; y: number; w: number; h: number }[],
+		revealWrites: [] as unknown[],
 		tokens: [
 			{ id: 't-rook', scene_id: SCENE, label: 'Rook', owner_id: ME, character_id: 'rook', x: 245, y: 245, size: 1, color: 'white', hidden: false, revision: 1 },
 			{ id: 't-ganger', scene_id: SCENE, label: 'Ganger', owner_id: null, character_id: null, x: 805, y: 385, size: 1, color: 'red', hidden: false, revision: 1 },
@@ -38,7 +41,28 @@ async function setup(page: Page, role: 'gm' | 'player', state: ReturnType<typeof
 		if (path.endsWith('/campaign_maps')) return json([{ id: MAP, name: 'Warehouse', width: 1400, height: 700, active: false }]);
 		if (path.includes('/storage/v1/object/')) return route.fulfill({ status: 200, contentType: 'image/png', body: PNG });
 		if (path.endsWith('/vtt_scenes')) {
-			return json([{ id: SCENE, map_id: MAP, name: 'Warehouse shootout', grid_size: 70, grid_x: 0, grid_y: 0, active: true }]);
+			if (req.method() === 'PATCH') {
+				const change = JSON.parse(req.postData() ?? '{}');
+				state.patches.push({ scene: true, ...change });
+				if ('fog' in change) state.fog = change.fog;
+				return route.fulfill({ status: 204 });
+			}
+			return json([{ id: SCENE, map_id: MAP, name: 'Warehouse shootout', grid_size: 70, grid_x: 0, grid_y: 0, active: true, fog: state.fog }]);
+		}
+		if (path.endsWith('/vtt_reveals')) {
+			if (req.method() === 'POST') {
+				const body = JSON.parse(req.postData() ?? '{}');
+				state.revealWrites.push({ insert: { x: body.x, y: body.y, w: body.w, h: body.h } });
+				state.reveals.push({ id: `r${state.reveals.length + 1}`, x: body.x, y: body.y, w: body.w, h: body.h });
+				return route.fulfill({ status: 201 });
+			}
+			if (req.method() === 'DELETE') {
+				const id = url.searchParams.get('id')?.replace('eq.', '');
+				state.revealWrites.push({ delete: id ?? 'all' });
+				state.reveals = id ? state.reveals.filter((r) => r.id !== id) : [];
+				return route.fulfill({ status: 204 });
+			}
+			return json(state.reveals);
 		}
 		if (path.endsWith('/vtt_tokens')) {
 			if (req.method() === 'PATCH') {
@@ -48,8 +72,11 @@ async function setup(page: Page, role: 'gm' | 'player', state: ReturnType<typeof
 				state.tokens = state.tokens.map((t) => (t.id === id ? { ...t, ...change, revision: t.revision + 1 } : t));
 				return route.fulfill({ status: 204 });
 			}
-			// Like row-level security: players never receive hidden tokens.
-			return json(state.tokens.filter((t) => role === 'gm' || !t.hidden));
+			// Like row-level security: players never receive hidden tokens, nor
+			// (with fog on) tokens outside the revealed areas, except their own.
+			const inView = (t: FakeToken) => !state.fog || t.owner_id === ME ||
+				state.reveals.some((r) => t.x >= r.x && t.x <= r.x + r.w && t.y >= r.y && t.y <= r.y + r.h);
+			return json(state.tokens.filter((t) => role === 'gm' || (!t.hidden && inView(t))));
 		}
 		if (path.endsWith('/rpc/vtt_move_token')) {
 			const body = JSON.parse(req.postData() ?? '{}');
@@ -207,3 +234,58 @@ test('the ruler measures in squares and metres, and reads a weapon’s DV', asyn
 	await expect(readout).toHaveCount(0);
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });
+
+test('with fog on, a player sees only revealed areas and their own token', async ({ page }) => {
+	const state = world();
+	state.fog = true;
+	state.reveals = [{ id: 'r1', x: 700, y: 280, w: 210, h: 210 }]; // around the Ganger
+	state.tokens[1].x = 1295; // the Ganger stands outside it
+	await setup(page, 'player', state);
+	await page.goto('/vtt');
+	await expect(tokenNamed(page, 'Rook')).toBeVisible(); // their own, even in the fog
+	await expect(page.getByRole('button', { name: /^Ganger/ })).toHaveCount(0);
+	await expect(page.locator('rect.fog')).toHaveCount(1);
+	await expect(page.locator('rect.fog')).not.toHaveClass(/gm/); // fully dark for players
+	await expect(page.getByRole('region', { name: 'Fog of war' })).toHaveCount(0); // no GM controls
+});
+
+test('the GM turns fog on, reveals by dragging or tapping, and covers areas again', async ({ page }) => {
+	const state = world();
+	await setup(page, 'gm', state);
+	await page.goto('/vtt');
+	await expect(tokenNamed(page, 'Rook')).toBeVisible();
+	await page.getByLabel('Hide the map from players except what you reveal').check();
+	await expect.poll(() => state.patches).toContainEqual({ scene: true, fog: true });
+	await expect(page.locator('rect.fog.gm')).toHaveCount(1); // the GM sees through it, dimmed
+	await expect(page.getByText('Nothing revealed yet: players see only their own tokens.')).toBeVisible();
+
+	await page.getByRole('button', { name: 'REVEAL AREAS' }).click();
+	// The board scrolls back into view on a phone.
+	await expect(page.locator('.viewport')).toBeInViewport({ ratio: 0.9 });
+	await page.waitForTimeout(400); // let the smooth scroll settle before measuring
+	// Drag from Rook's square to two squares right and one down: the area snaps to whole squares.
+	const rook = (await tokenNamed(page, 'Rook').boundingBox())!;
+	const scale = await page.locator('.stage').evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a);
+	const sx = rook.x + rook.width / 2 - 20 * scale;
+	const sy = rook.y + rook.height / 2 - 20 * scale;
+	await page.mouse.move(sx, sy);
+	await page.mouse.down();
+	await page.mouse.move(sx + 140 * scale, sy + 70 * scale, { steps: 6 });
+	await page.mouse.up();
+	await expect.poll(() => state.revealWrites).toEqual([{ insert: { x: 210, y: 210, w: 140, h: 70 } }]);
+	// Nothing moved while revealing.
+	expect(state.moves).toEqual([]);
+
+	// A tap reveals one square.
+	await page.mouse.click(sx + 210 * scale, sy); // map x 435: the square from 420
+	await expect.poll(() => state.revealWrites.length).toBe(2);
+	expect(state.revealWrites[1]).toEqual({ insert: { x: 420, y: 210, w: 70, h: 70 } });
+	await expect(page.getByRole('list', { name: 'Revealed areas' }).getByRole('listitem')).toHaveCount(2);
+
+	await page.getByRole('button', { name: 'Cover area 1 again' }).click();
+	await expect.poll(() => state.revealWrites[2]).toEqual({ delete: 'r1' });
+	await page.getByRole('button', { name: 'COVER ALL' }).click();
+	await page.getByRole('button', { name: 'COVER ALL 1?' }).click();
+	await expect.poll(() => state.revealWrites[3]).toEqual({ delete: 'all' });
+});
+

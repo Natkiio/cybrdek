@@ -1,0 +1,74 @@
+-- #179 (VTT 3, part of #72): fog of war on the battle table. With fog on, a
+-- scene shows players only the areas the GM has revealed (rectangles in map
+-- pixels). Tokens outside them are withheld by RLS, so they never reach a
+-- player's browser or Realtime. Each player always sees their own token.
+--
+-- The map image itself is not redacted: campaign maps are already shared with
+-- members on the campaign map page, so the fog covers it on screen only.
+
+alter table public.vtt_scenes add column fog boolean not null default false;
+grant update (fog) on public.vtt_scenes to authenticated; -- the update policy is GM-only
+
+create table public.vtt_reveals (
+	id uuid primary key default gen_random_uuid(),
+	scene_id uuid not null references public.vtt_scenes (id) on delete cascade,
+	campaign_id uuid not null references public.campaigns (id) on delete cascade,
+	x real not null check (x between 0 and 8192),
+	y real not null check (y between 0 and 8192),
+	w real not null check (w > 0 and w <= 8192),
+	h real not null check (h > 0 and h <= 8192),
+	created_at timestamptz not null default now()
+);
+create index vtt_reveals_scene on public.vtt_reveals (scene_id);
+
+-- 100 revealed areas a scene; the scene must be in the same campaign.
+create function public.vtt_check_reveal() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+	if not exists (select 1 from public.vtt_scenes s where s.id = new.scene_id and s.campaign_id = new.campaign_id) then
+		raise exception 'That scene is not in this campaign.' using errcode = '23514';
+	end if;
+	perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(new.scene_id::text, 179));
+	if (select count(*) from public.vtt_reveals r where r.scene_id = new.scene_id) >= 100 then
+		raise exception 'A scene can have up to 100 revealed areas. Merge some first.' using errcode = '23514';
+	end if;
+	return new;
+end;
+$$;
+create trigger vtt_check_reveal before insert on public.vtt_reveals
+for each row execute function public.vtt_check_reveal();
+
+alter table public.vtt_reveals enable row level security;
+create policy "Members see what is revealed" on public.vtt_reveals for select to authenticated
+	using ((select public.is_campaign_member(campaign_id)));
+create policy "The GM reveals areas" on public.vtt_reveals for insert to authenticated
+	with check ((select public.is_campaign_gm(campaign_id)));
+create policy "The GM covers areas again" on public.vtt_reveals for delete to authenticated
+	using ((select public.is_campaign_gm(campaign_id)));
+revoke all on public.vtt_reveals from public, anon, authenticated;
+grant select, delete on public.vtt_reveals to authenticated;
+grant insert (scene_id, campaign_id, x, y, w, h) on public.vtt_reveals to authenticated;
+
+-- Whether a point on a scene is in view for players: no fog, or inside a
+-- revealed area. Only for members of the scene's campaign.
+create function public.vtt_in_view(scene uuid, px real, py real) returns boolean
+language sql stable security definer set search_path = '' as $$
+	select coalesce((
+		select not s.fog or exists (
+			select 1 from public.vtt_reveals r
+			where r.scene_id = s.id and px between r.x and r.x + r.w and py between r.y and r.y + r.h)
+		from public.vtt_scenes s
+		where s.id = scene and public.is_campaign_member(s.campaign_id)
+	), false);
+$$;
+revoke all on function public.vtt_in_view(uuid, real, real), public.vtt_check_reveal() from public, anon, authenticated;
+grant execute on function public.vtt_in_view(uuid, real, real) to authenticated;
+
+drop policy "Members see the tokens they may see" on public.vtt_tokens;
+create policy "Members see the tokens they may see" on public.vtt_tokens for select to authenticated
+	using ((select public.is_campaign_gm(campaign_id)) or ((select public.is_campaign_member(campaign_id)) and not hidden
+		and (owner_id = (select auth.uid()) or public.vtt_in_view(scene_id, x, y))));
+
+-- Revealing or covering an area changes what players see: tell them to refetch.
+create trigger vtt_tick_reveals after insert or delete on public.vtt_reveals
+for each row execute function public.vtt_tick();

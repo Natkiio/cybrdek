@@ -5,11 +5,12 @@
 	import { untrack } from 'svelte';
 	import BattleBoard from './BattleBoard.svelte';
 	import VttGmPanel from './VttGmPanel.svelte';
+	import VttFogPanel from './VttFogPanel.svelte';
 	import { myRole } from '#lib/campaigns/api.ts';
 	import { listParty, type PartyMember } from '#lib/campaigns/party.ts';
 	import { listMaps, loadMapDefinition, type CampaignMap } from '#lib/map/campaign-maps.ts';
 	import {
-		createScene, loadScenes, loadTokens, moveToken, placeTokens, removeScene, removeToken, setActiveScene,
+		addReveal, coverAgain, createScene, loadReveals, loadScenes, setFog, type Reveal, loadTokens, moveToken, placeTokens, removeScene, removeToken, setActiveScene,
 		updateScene, updateToken, watchTable, type NewToken, type Scene, type Token
 	} from '#lib/vtt/api.ts';
 	import type { Grid } from '#lib/vtt/grid.ts';
@@ -22,6 +23,8 @@
 	let role = $state<'gm' | 'player' | null | 'unknown'>('unknown');
 	let scenes = $state.raw<Scene[]>([]);
 	let tokens = $state.raw<Token[]>([]);
+	let reveals = $state.raw<Reveal[]>([]);
+	let revealing = $state(false);
 	let maps = $state.raw<CampaignMap[]>([]);
 	let party = $state.raw<PartyMember[]>([]);
 	let viewingId = $state<string | undefined>(); // the GM can prepare a scene that isn't on the table
@@ -88,13 +91,19 @@
 		const showing = (isGm ? scenes.find((s) => s.id === viewingId) : undefined) ?? scenes.find((s) => s.active);
 		if (!showing) {
 			tokens = [];
+			reveals = [];
 			loaded = true;
 			return;
 		}
-		const got = await loadTokens(showing.id);
+		const [got, areas] = await Promise.all([
+			loadTokens(showing.id),
+			showing.fog ? loadReveals(showing.id) : Promise.resolve({ ok: true as const, value: [] as Reveal[] })
+		]);
 		if (current !== request) return;
 		if (got.ok) tokens = got.value;
 		else status = got.error;
+		if (areas.ok) reveals = areas.value;
+		else status = areas.error;
 		loaded = true;
 	}
 
@@ -184,13 +193,31 @@
 	}
 
 	const grid = $derived(isGm && draftGrid ? draftGrid : scene?.grid);
+	const fogView = $derived(scene?.fog ? { reveals, gm: isGm } : null);
+	// Revealing and measuring both use one finger on the board: one at a time.
+	$effect(() => { if (revealing) measuring = false; });
+	$effect(() => { if (measuring) revealing = false; });
+	$effect(() => { if (!scene?.fog || !isGm) revealing = false; });
+	// Not through run(): a GM tapping square after square must not lose taps while one saves.
+	async function reveal(area: Omit<Reveal, 'id'>) {
+		const sceneId = scene?.id;
+		if (!sceneId) return;
+		const error = await addReveal(campaignId, sceneId, area);
+		if (error) status = error;
+		void refresh();
+	}
+
+	// On a phone the GM controls sit below the board: bring it back into view to reveal.
+	let boardArea = $state<HTMLDivElement>();
+	$effect(() => { if (revealing) boardArea?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
 </script>
 
 <div class="table" class:gm={isGm}>
-	<div class="board-area">
+	<div class="board-area" bind:this={boardArea}>
 		{#if scene && image && grid}
 			<BattleBoard imageUrl={image.url} width={image.width} height={image.height} {grid} {tokens}
-				bind:selectedId bind:measuring {canMove} onmove={moved} {describe} />
+				bind:selectedId bind:measuring {canMove} onmove={moved} {describe}
+				fog={fogView} {revealing} onreveal={reveal} />
 		{:else if scene && imageMissing}
 			<p class="empty">The map for “{scene.name}” can't be loaded. Check your connection.</p>
 		{:else if scene}
@@ -259,6 +286,12 @@
 					selectedId = undefined;
 					return removeToken(token.id);
 				}, `${token.label} removed.`)} />
+			{#if scene}
+				<VttFogPanel fog={scene.fog} {reveals} {busy} bind:revealing
+					onfog={(on) => run(() => setFog(scene!.id, on), on ? 'Fog on: players see only what you reveal.' : 'Fog off: players see the whole map.')}
+					oncover={(id) => run(() => coverAgain(scene!.id, id), id ? 'Covered again.' : 'Everything covered again.')}
+					onrevealAll={() => image && run(() => addReveal(campaignId, scene!.id, { x: 0, y: 0, w: image!.width, h: image!.height }), 'The whole map is revealed.')} />
+			{/if}
 		{/if}
 	</aside>
 </div>
