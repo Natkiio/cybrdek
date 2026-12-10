@@ -102,11 +102,12 @@
 			: [{ ok: true as const, value: [] as Token[] }, { ok: true as const, value: [] as Reveal[] }];
 		if (current !== request) return;
 		// Scene, tokens and revealed areas change together, so one scene never shows
-		// another's tokens. If a read fails, show nothing rather than something stale:
-		// no tokens, and (under fog) everything covered.
+		// another's tokens. If either read fails, show neither (the two reads can
+		// straddle a change): no tokens, and under fog everything covered.
+		const both = got.ok && areas.ok;
 		scenes = listed.value;
-		tokens = got.ok ? got.value : [];
-		reveals = areas.ok ? areas.value : [];
+		tokens = both ? got.value : [];
+		reveals = both ? areas.value : [];
 		status = !got.ok ? got.error : !areas.ok ? areas.error : status;
 		loaded = true;
 	}

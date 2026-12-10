@@ -22,6 +22,7 @@ function world() {
 		reveals: [] as { id: string; x: number; y: number; w: number; h: number }[],
 		revealWrites: [] as unknown[],
 		tokensDown: false,
+		revealsDown: false,
 		tokens: [
 			{ id: 't-rook', scene_id: SCENE, label: 'Rook', owner_id: ME, character_id: 'rook', x: 245, y: 245, size: 1, color: 'white', hidden: false, revision: 1 },
 			{ id: 't-ganger', scene_id: SCENE, label: 'Ganger', owner_id: null, character_id: null, x: 805, y: 385, size: 1, color: 'red', hidden: false, revision: 1 },
@@ -63,6 +64,7 @@ async function setup(page: Page, role: 'gm' | 'player', state: ReturnType<typeof
 				state.reveals = id ? state.reveals.filter((r) => r.id !== id) : [];
 				return route.fulfill({ status: 204 });
 			}
+			if (state.revealsDown) return route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"down"}' });
 			return json(state.reveals);
 		}
 		if (path.endsWith('/vtt_tokens')) {
@@ -306,5 +308,19 @@ test("a player's board clears instead of showing stale tokens when a refresh fai
 	state.tokensDown = false;
 	await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
 	await expect(tokenNamed(page, 'Ganger')).toBeVisible();
+});
+
+test('under fog, a failed read of the revealed areas hides the tokens too', async ({ page }) => {
+	const state = world();
+	state.fog = true;
+	state.reveals = [{ id: 'r1', x: 700, y: 280, w: 210, h: 210 }]; // around the Ganger
+	await setup(page, 'player', state);
+	await page.goto('/vtt');
+	await expect(tokenNamed(page, 'Ganger')).toBeVisible();
+	state.revealsDown = true; // the tokens still load, the areas don't
+	await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+	await expect(page.getByRole('status')).toHaveText('The battle table needs a connection. Try again.');
+	await expect(page.getByRole('button', { name: /^Ganger/ })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: /^Rook/ })).toHaveCount(0);
 });
 
