@@ -3,12 +3,13 @@
 	// Architecture you're running and the floor you're on, and keep the
 	// Meatspace risks in view. Players only ever get floors the GM revealed
 	// (the database redacts the rest), so the floor list is those floors.
+	import { onMount } from 'svelte';
 	import { characterSync, syncCharacters } from '#lib/sync/characters.svelte.ts';
 	import { canFollow, revealedGraph, staircaseRows } from '#lib/net/staircase.ts';
 	import { readArchitectures } from '#lib/net/api.ts';
 	import NetStairs, { type Step } from './NetStairs.svelte';
 	import type { PlayerEntry, RevealedGraph } from '#lib/net/architecture.ts';
-	import { actionsLeft, chooseArchitecture, jackIn, jackOut, newTurn, meatspaceRisks, moveTo, moveToFloor, positionOf, type NetRun } from '#lib/rulesets/red/netrun.ts';
+	import { MAX_BRANCH_TRAIL, actionsLeft, chooseArchitecture, jackIn, jackOut, newTurn, meatspaceRisks, moveTo, moveToFloor, positionOf, type NetRun } from '#lib/rulesets/red/netrun.ts';
 
 	interface RunnableFloor {
 		id: string;
@@ -46,6 +47,17 @@
 	let notice = $state('');
 	let reload = $state(0);
 	let moving = $state(false);
+	let online = $state(true);
+	onMount(() => {
+		const updateOnline = () => { online = navigator.onLine; };
+		updateOnline();
+		window.addEventListener('online', updateOnline);
+		window.addEventListener('offline', updateOnline);
+		return () => {
+			window.removeEventListener('online', updateOnline);
+			window.removeEventListener('offline', updateOnline);
+		};
+	});
 
 	$effect(() => {
 		void reload;
@@ -94,8 +106,16 @@
 	let exitSteps = $state<Step[]>([]);
 	const reduceMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 	const trail = $derived(run.branchTrail?.at(-1) === run.floorId ? run.branchTrail : run.floorId ? [run.floorId] : []);
-	const moveAllowed = (index: number) => !moving && (!current?.connections || canFollow(current, run.floorId, steps[index]?.key, trail?.at(-2)));
+	const moveAllowed = (index: number) => !moving && (!current?.connections || (online && canFollow(current, run.floorId, steps[index]?.key, trail?.at(-2))));
 	async function savePosition(next: NetRun, before: NetRun, trail: string[]) {
+		if (!online) {
+			notice = 'Reconnect to move through a branch.';
+			return;
+		}
+		if (trail.length > MAX_BRANCH_TRAIL) {
+			notice = 'The route is full. Retreat or Jack Out before continuing.';
+			return;
+		}
 		moving = true;
 		notice = '';
 		try {
@@ -118,7 +138,7 @@
 			if (nextTrail.at(-2) === floor.id) nextTrail.pop();
 			else nextTrail.push(floor.id);
 			void savePosition(moveToFloor(run, floor), run, nextTrail);
-		} else void onchange(floor ? moveToFloor(run, floor) : moveTo(run, index + 1));
+		} else void onchange(floor ? moveToFloor({ ...run, branchTrail: undefined }, floor) : moveTo(run, index + 1));
 	}
 
 	function choose(id: string) {
@@ -180,7 +200,7 @@
 		<button type="button" onclick={() => leave(true)} disabled={moving || left === 0}>JACK OUT</button>
 		<button type="button" class="danger" onclick={() => leave(false)} disabled={moving}>LEFT RANGE</button>
 	{:else}
-		<button type="button" onclick={enter} disabled={moving || left === 0 || climbing !== null}>JACK IN</button>
+		<button type="button" onclick={enter} disabled={moving || left === 0 || climbing !== null || (!!current?.connections && !online)}>JACK IN</button>
 	{/if}
 </div>
 <p class="dim small">
@@ -189,6 +209,7 @@
 		: `Jack In is a NET Action, within ${range} of an access point (Core p. 198).`}
 </p>
 
+{#if current?.connections && !online}<p class="dim small" role="status">Reconnect to move through a branch.</p>{/if}
 {#if notice}<p class="notice" role="status">{notice}</p>{/if}
 <p><a class="action-link" href="/rules/net">NET RULES →</a>{#if signedIn} · <a class="action-link" href="/net/table">TABLE VIEW →</a>{/if}</p>
 

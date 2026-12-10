@@ -6,6 +6,8 @@ import type { InstalledCyberware } from './cyberware.ts';
 import type { Cyberdeck } from './cyberdeck.ts';
 import { HARDWARE } from './programs.ts';
 
+export const MAX_BRANCH_TRAIL = 100;
+
 export interface NetRun {
 	jackedIn: boolean;
 	/** The campaign Architecture, if the runner picked one the GM revealed. */
@@ -48,7 +50,7 @@ export function netRunOf(extra: Record<string, unknown>): NetRun {
 		architectureName: typeof r.architectureName === 'string' ? r.architectureName : '',
 		floor: Number.isInteger(floor) && floor >= 1 ? floor : 1,
 		floorId: typeof r.floorId === 'string' ? r.floorId : null,
-		branchTrail: Array.isArray(r.branchTrail) ? r.branchTrail.filter((id): id is string => typeof id === 'string').slice(0, 100) : undefined,
+		branchTrail: Array.isArray(r.branchTrail) ? r.branchTrail.filter((id): id is string => typeof id === 'string').slice(0, MAX_BRANCH_TRAIL) : undefined,
 		floorLabel: typeof r.floorLabel === 'string' ? r.floorLabel : '',
 		running: Array.isArray(r.running) ? [...new Set(r.running.filter((id): id is string => typeof id === 'string'))] : [],
 		spent: Number.isInteger(r.spent) && (r.spent as number) >= 0 ? (r.spent as number) : 0

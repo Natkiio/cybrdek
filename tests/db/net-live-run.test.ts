@@ -123,6 +123,11 @@ it('guards fork movement and projects only revealed connections', async () => {
   expect((await move(OUTSIDER, 'entry')).rows).toEqual([]);
   expect((await move(PLAYER, 'end')).error).toBe('23514');
   expect((await move(PLAYER, 'entry')).error).toBeNull();
+  const oversized = Array.from({ length: 101 }, () => 'entry');
+  expect((await move(PLAYER, 'entry', oversized)).error).toBe('23514');
+  // A client cannot submit a whole path and skip the locked descent.
+  expect((await move(PLAYER, 'end', ['entry', 'left', 'end'])).error).toBe('23514');
+  expect((await move(PLAYER, 'left', ['entry', 'left'])).error).toBe('23514');
   expect((await move(PLAYER, 'left')).error).toBe('23514');
   expect((await move(PLAYER, 'secret-branch')).error).toBe('23514');
   branch.floors[0].exitLocked = false;

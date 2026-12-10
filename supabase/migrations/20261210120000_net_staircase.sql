@@ -32,12 +32,32 @@ declare
  destination text := next_run->>'floorId';
  origin text;
  trail jsonb;
+ submitted jsonb := nullif(next_run->'branchTrail', 'null');
  expected jsonb;
 begin
  if tg_op = 'UPDATE' and new.campaign_id is not distinct from old.campaign_id then
   previous_run := old.data #> '{extra,netRun}';
  end if;
- if next_run->'jackedIn' is distinct from 'true'::jsonb or next_run->>'architectureId' is null then return new; end if;
+ -- The Architecture has at most 100 floors. Check the cap even on writes
+ -- that never reach the graph rules (manual runs and legacy sheets).
+ if submitted is not null then
+  if jsonb_typeof(submitted) <> 'array' then
+   raise exception 'Invalid NET route trail.' using errcode = '23514';
+  end if;
+  if jsonb_array_length(submitted) not between 1 and 100
+   or octet_length(submitted::text) > 64000 or exists (
+   select 1 from jsonb_array_elements(submitted) floor_id
+   where jsonb_typeof(floor_id) <> 'string' or char_length(btrim(floor_id #>> '{}')) not between 1 and 100
+  ) then raise exception 'A NET route trail must have 1 to 100 floor IDs.' using errcode = '23514'; end if;
+ end if;
+ -- Reassigning a character must not be blocked by a saved run. No route
+ -- can be written by this exception: only the assignment changes.
+ if tg_op = 'UPDATE' and old.campaign_id is distinct from new.campaign_id
+  and next_run is not distinct from (old.data #> '{extra,netRun}') then return new; end if;
+ if next_run->'jackedIn' is distinct from 'true'::jsonb or next_run->>'architectureId' is null then
+  if submitted is null then return new; end if;
+  raise exception 'A NET route trail requires an active Architecture run.' using errcode = '23514';
+ end if;
  if previous_run->'jackedIn' = 'true' and previous_run->>'architectureId' = next_run->>'architectureId' then
   origin := previous_run->>'floorId';
  end if;
@@ -45,9 +65,13 @@ begin
  select state into graph from public.net_architectures
   where id::text = next_run->>'architectureId' and campaign_id = new.campaign_id
     for share;
- -- Character copies without an assigned campaign still support local NET play.
- -- They cannot be tracked by the campaign's shared run.
- if not found or public.net_is_linear(graph) then return new; end if;
+ -- Manual and legacy runs can save their position without a trail. If the
+ -- GM turns a branch linear, an unrelated sheet edit may retain its prior trail,
+ -- but it cannot write a new one outside the graph checks.
+ if not found or public.net_is_linear(graph) then
+  if submitted is null or (origin = destination and submitted = previous_run->'branchTrail') then return new; end if;
+  raise exception 'A NET route trail requires a campaign branch graph.' using errcode = '23514';
+ end if;
  graph := public.net_revealed_graph(graph);
 
  if not public.is_campaign_member(new.campaign_id) then
@@ -71,8 +95,8 @@ begin
   end if;
  end if;
  if expected is not null and (
-  next_run->'branchTrail' = expected or
-  (origin = destination and previous_run->'branchTrail' is null and next_run->'branchTrail' is null)
+  submitted = expected or
+  (origin = destination and nullif(previous_run->'branchTrail', 'null') is null and submitted is null)
  ) then return new; end if;
  raise exception 'That floor is not reachable. Refresh the Architecture and check for blocked exits.' using errcode = '23514';
 end;
