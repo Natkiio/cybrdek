@@ -371,7 +371,16 @@ for (const width of [390, 1280]) {
 		await page.getByRole('button', { name: 'SAVE ARCHITECTURE' }).click();
 		await expect(page.getByRole('button', { name: 'EDIT ARCHITECTURE' })).toBeVisible();
 		const player = await rpc(PLAYER, 'select public.campaign_net_architectures($1) as v', [CAMPAIGN]);
-		expect(JSON.stringify(player.data)).not.toMatch(/Hidden right|connections|entranceId/);
+		expect(JSON.stringify(player.data)).not.toMatch(/Hidden right|gmNotes/);
+		const projection = (player.data as { architectures: {
+			floors: { id: string; label: string }[];
+			entranceId: string;
+			connections: { from: string; to: string }[];
+		}[] }).architectures[0];
+		expect(projection.floors.map(f => f.label)).toEqual(['Entry', 'Visible left']);
+		const [entry, left] = projection.floors;
+		expect(projection.entranceId).toBe(entry.id);
+		expect(projection.connections).toEqual([{ from: entry.id, to: left.id }]);
 		await page.reload();
 		await page.getByRole('button', { name: 'EDIT ARCHITECTURE' }).click();
 		const reopened = page.getByRole('region', { name: 'Branch graph editor' });
