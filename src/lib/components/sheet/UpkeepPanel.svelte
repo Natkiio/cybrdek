@@ -21,6 +21,8 @@
 		upkeep,
 		today,
 		gameDay,
+		clockKnown = true,
+		freshToday,
 		onchange
 	}: {
 		eb: number;
@@ -28,6 +30,10 @@
 		today: string; // YYYY-MM-DD
 		/** Set when `today` is the campaign's game date: rent runs on game time. */
 		gameDay?: number;
+		/** False while the sheet still doesn't know which clock rent runs on. */
+		clockKnown?: boolean;
+		/** Re-check today right before a dated change: the GM may have moved the game date. */
+		freshToday?: () => Promise<string | null>;
 		onchange: (change: { eb: number; upkeep: Upkeep }) => void;
 	} = $props();
 
@@ -53,17 +59,43 @@
 		return true;
 	}
 
-	function cash(sign: 1 | -1) {
+	let checking = $state(false);
+	const waiting = $derived(checking || !clockKnown);
+
+	/** The date a money change is logged on, checked fresh; null if it can't be known. */
+	async function dateNow(): Promise<string | null> {
+		if (!freshToday) return clockKnown ? today : null;
+		checking = true;
+		try {
+			return await freshToday();
+		} finally {
+			checking = false;
+		}
+	}
+
+	async function cash(sign: 1 | -1) {
 		const n = (amount ?? 0) * sign;
-		if (apply(changeCash(eb, upkeep, n, note, today), `${n > 0 ? '+' : '−'}${Math.abs(n)} eb.`)) {
+		const on = await dateNow();
+		if (!on) {
+			message = NO_CLOCK;
+			return;
+		}
+		if (apply(changeCash(eb, upkeep, n, note, on), `${n > 0 ? '+' : '−'}${Math.abs(n)} eb.`)) {
 			amount = null;
 			note = '';
 		}
 	}
 
-	function pay() {
-		apply(payMonth(eb, upkeep, today), `Paid ${total} eb.`);
+	async function pay() {
+		const on = await dateNow();
+		if (!on) {
+			message = NO_CLOCK;
+			return;
+		}
+		apply(payMonth(eb, upkeep, on), `Paid ${total} eb.`);
 	}
+
+	const NO_CLOCK = "Can't reach the campaign's game date yet. Try again when you're online.";
 
 	function addCost() {
 		const problem = costProblem(label, monthly, upkeep.costs.length);
@@ -108,8 +140,8 @@
 	<div class="cash">
 		<input type="number" inputmode="numeric" min="1" placeholder="eb" aria-label="Amount of eb" bind:value={amount} />
 		<input type="text" maxlength={MAX_LABEL} placeholder="What for? (optional)" aria-label="Note" bind:value={note} />
-		<button type="button" class="gain" disabled={!amount || amount < 1} onclick={() => cash(1)}>GAIN</button>
-		<button type="button" disabled={!amount || amount < 1} onclick={() => cash(-1)}>SPEND</button>
+		<button type="button" class="gain" disabled={waiting || !amount || amount < 1} onclick={() => cash(1)}>GAIN</button>
+		<button type="button" disabled={waiting || !amount || amount < 1} onclick={() => cash(-1)}>SPEND</button>
 	</div>
 
 	<h3>EACH MONTH</h3>
@@ -142,9 +174,9 @@
 				value={upkeep.paidUntil ?? ''}
 				onchange={(e) => setPaidUntil(e.currentTarget.value)}
 			/>
-			<button type="button" class="gain" disabled={total > eb} onclick={pay}>PAY A MONTH · {total}</button>
+			<button type="button" class="gain" disabled={waiting || total > eb} onclick={pay}>PAY A MONTH · {total}</button>
 		</div>
-		<p class="dim clock">{gameDay ? `Rent runs on game time: Day ${gameDay}, ${today}.` : `Rent runs on real dates: today is ${today}.`}</p>
+		<p class="dim clock">{!clockKnown ? "Checking the campaign's game date…" : gameDay ? `Rent runs on game time: Day ${gameDay}, ${today}.` : `Rent runs on real dates: today is ${today}.`}</p>
 		{#if otherClock}<p class="dim">Paid until looks like it was set on the other clock. Set it again if rent shows the wrong state.</p>{/if}
 		{#if status.kind === 'unset'}<p class="dim">Paying now covers a month from today.</p>{/if}
 		{#if total > eb}<p class="dim">Needs {total} eb. You have {eb}.</p>{/if}

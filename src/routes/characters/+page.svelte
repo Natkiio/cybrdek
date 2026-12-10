@@ -93,7 +93,7 @@
 			return;
 		}
 		const placed = assigned.filter(row => row.campaignId);
-		const days = await gameDays(placed.map(row => row.campaignId!));
+		const days = await gameDays(owner, placed.map(row => row.campaignId!));
 		if (!current() || gm.userId !== owner) return;
 		gameToday = Object.fromEntries(placed.flatMap(row => {
 			const day = days.get(row.campaignId!);

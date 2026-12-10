@@ -48,22 +48,33 @@
 	import { accessRange, actionsLeft, netRunOf, positionOf, seesMeatspace, spendAction, stillRunning, type NetRun } from '#lib/rulesets/red/netrun.ts';
 	import { campaign } from '#lib/campaigns/current.svelte.ts';
 	import { gm } from '#lib/supabase/gm.svelte.ts';
-	import { rentClockFor, type RentClock } from '#lib/calendar/rent-clock.ts';
+	import { cachedRentClock, rentClockFor, type RentClock } from '#lib/calendar/rent-clock.ts';
 	import CharacterPortrait from '#lib/components/CharacterPortrait.svelte';
 
 	let character = $state<Character | undefined>(undefined);
 	// Rent counts in the campaign's game time when the character is in one (#82).
-	let rentDay = $state<RentClock>({ today: localToday() });
+	// null until the clock is known: dated money changes wait for it.
+	let rentDay = $state<RentClock | null>(null);
 	const characterId = $derived(character?.id);
+	let clockFor = ''; // the character and account the shown clock belongs to
 	$effect(() => {
 		const id = characterId;
-		const owner = gm.userId;
-		rentDay = { today: localToday() };
+		const owner = gm.userId ?? null;
 		if (!id) return;
-		let stale = false;
-		void rentClockFor(id, owner ?? null, localToday()).then((clock) => { if (!stale) rentDay = clock; });
-		return () => { stale = true; };
+		clockFor = `${owner}:${id}`;
+		rentDay = cachedRentClock(id, owner, localToday());
+		void refreshRentDay();
 	});
+	/** Ask again (the GM may have moved the date); the answer only lands if it's still this sheet. */
+	async function refreshRentDay(): Promise<string | null> {
+		const id = characterId;
+		if (!id) return null;
+		const mine = clockFor;
+		const clock = await rentClockFor(id, gm.userId ?? null, localToday());
+		if (mine !== clockFor) return null;
+		if (clock) rentDay = clock;
+		return rentDay?.today ?? null;
+	}
 	let loaded = $state(false);
 	let showAllSkills = $state(false);
 	// Find one skill fast: a search looks through every skill, trained or not.
@@ -556,8 +567,10 @@
 				<UpkeepPanel
 					eb={ebOf(character.extra)}
 					upkeep={upkeepOf(character.extra)}
-					today={rentDay.today}
-					gameDay={rentDay.game?.day}
+					today={rentDay?.today ?? localToday()}
+					gameDay={rentDay?.game?.day}
+					clockKnown={!!rentDay}
+					freshToday={refreshRentDay}
 					onchange={(change) => update(change)}
 				/>
 				{#if inAccount && character}<CharacterHistory id={character.id} onrestore={restore} />{/if}
