@@ -68,3 +68,27 @@ test('player sees only revealed read-only steps on a laptop', async ({ page }) =
   await expect(path.getByRole('button')).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+for (const width of [390, 1280]) {
+  test(`shared staircase highlights the chosen branch at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await signedIn(page.context(), 'gm');
+    const fork = {
+      ...live('entry'), isGm: true,
+      floors: [floor, { id: 'left', label: 'Left', entries: [] }, { id: 'right', label: 'Right', entries: [] }],
+      connections: [{ from: 'entry', to: 'left' }, { from: 'entry', to: 'right' }],
+      lockedExits: ['entry']
+    };
+    const state = await fake(page, true, fork);
+    await page.goto('/net/table');
+    const path = page.getByRole('list', { name: 'Revealed NET path' });
+    await expect(path).toContainText('Blocked exits');
+    await expect(path.locator('.level').nth(1).getByRole('article')).toHaveCount(2);
+    const next = { ...fork, floorId: 'right', positionLabel: 'Right', lockedExits: [] };
+    state.run = next;
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(page.getByRole('status')).toContainText('Right');
+    await expect(path.getByRole('article').filter({ hasText: 'Right' }).last()).toContainText('CURRENT');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+}

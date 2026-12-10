@@ -4,6 +4,7 @@
 	export interface Step {
 		key: string;
 		label: string;
+		depth?: number;
 		/** What the GM revealed on it, or null when we only count floors. */
 		entries: PlayerEntry[] | null;
 	}
@@ -21,6 +22,7 @@
 		current,
 		deeper,
 		canAct = true,
+		canMove = () => true,
 		onmove,
 		onability
 	}: {
@@ -28,6 +30,7 @@
 		current: number; // index into steps
 		deeper: boolean; // draw a dark step below the last one
 		canAct?: boolean; // false when no NET Actions are left this Turn
+		canMove?: (index: number) => boolean;
 		onmove: (index: number) => void;
 		onability: (abilityId: string) => void;
 	} = $props();
@@ -69,11 +72,11 @@
 </script>
 
 <div class="stairs">
-	<span class="marker" style:transform="translate({markerX}px, {markerY}px)" aria-hidden="true"></span>
+	{#if current >= 0}<span class="marker" style:transform="translate({markerX}px, {markerY}px)" aria-hidden="true"></span>{/if}
 	<ol bind:this={list} aria-label="Floors">
 		{#each steps as s, i (s.key)}
-			<li class="step" class:here={i === current} style:--i={Math.min(i, 5)}>
-				<button type="button" class="go" aria-current={i === current ? 'step' : undefined} onclick={() => onmove(i)}>
+			<li class="step" class:here={i === current} style:--i={Math.min(s.depth ?? i, 5)}>
+				<button type="button" class="go" aria-current={i === current ? 'step' : undefined} disabled={!canMove(i)} onclick={() => onmove(i)}>
 					<span class="n">{String(i + 1).padStart(2, '0')}</span>
 					<span class="label">{s.label}</span>
 					{#if summary(s)}<span class="what">{summary(s)}</span>{/if}

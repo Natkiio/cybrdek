@@ -3,9 +3,11 @@
 	// Architecture you're running and the floor you're on, and keep the
 	// Meatspace risks in view. Players only ever get floors the GM revealed
 	// (the database redacts the rest), so the floor list is those floors.
+	import { characterSync, syncCharacters } from '#lib/sync/characters.svelte.ts';
+	import { canFollow, revealedGraph, staircaseRows } from '#lib/net/staircase.ts';
 	import { readArchitectures } from '#lib/net/api.ts';
 	import NetStairs, { type Step } from './NetStairs.svelte';
-	import type { PlayerEntry } from '#lib/net/architecture.ts';
+	import type { PlayerEntry, RevealedGraph } from '#lib/net/architecture.ts';
 	import { actionsLeft, chooseArchitecture, jackIn, jackOut, newTurn, meatspaceRisks, moveTo, moveToFloor, positionOf, type NetRun } from '#lib/rulesets/red/netrun.ts';
 
 	interface RunnableFloor {
@@ -13,7 +15,7 @@
 		label: string;
 		entries: PlayerEntry[];
 	}
-	interface Runnable {
+	interface Runnable extends RevealedGraph {
 		id: string;
 		name: string;
 		floors: RunnableFloor[];
@@ -35,7 +37,7 @@
 		campaignId: string;
 		signedIn: boolean;
 		perTurn: number; // NET Actions per Turn from Interface
-		onchange: (next: NetRun) => void;
+		onchange: (next: NetRun) => Promise<void>;
 		onability: (abilityId: string) => void; // roll an Interface Ability from the floor you're on
 	} = $props();
 
@@ -43,6 +45,7 @@
 	let loadError = $state('');
 	let notice = $state('');
 	let reload = $state(0);
+	let moving = $state(false);
 
 	$effect(() => {
 		void reload;
@@ -59,13 +62,15 @@
 			}
 			// The GM gets every floor; a runner uses only the revealed ones either way.
 			architectures = view.architectures
-				.map((a) => ({
-					id: a.id,
-					name: a.name,
-					floors: a.floors
-						.filter((f) => !('revealed' in f) || f.revealed)
-						.map((f) => ({ id: f.id, label: f.label, entries: f.entries.map(({ id, type, name, refId, playerText }) => ({ id, type, name, refId, playerText })) }))
-				}))
+				.map((a) => {
+					const visible = a.floors.filter((f) => !('revealed' in f) || f.revealed);
+					return {
+						id: a.id,
+						name: a.name,
+						...revealedGraph(a, visible, 'gmNotes' in a ? a.floors : undefined),
+						floors: visible.map((f) => ({ id: f.id, label: f.label, entries: f.entries.map(({ id, type, name, refId, playerText }) => ({ id, type, name, refId, playerText })) }))
+					};
+				})
 				.filter((a) => a.floors.length > 0);
 		});
 		return () => (stale = true);
@@ -74,38 +79,79 @@
 	const current = $derived(architectures?.find((a) => a.id === run.architectureId));
 	// The stairs: the revealed floors of the chosen Architecture, or the floors
 	// you've counted so far when you run without one.
+	const rows = $derived(current?.connections ? staircaseRows(current.floors, current.connections) : null);
+	const entrance = (a: Runnable) => a.connections ? a.floors.find(f => f.id === a.entranceId) : a.floors[0];
 	const steps: Step[] = $derived(
 		current
-			? current.floors.map((f) => ({ key: f.id, label: f.label, entries: f.entries }))
+			? (rows ?? current.floors.map(f => [f])).flatMap((row, depth) => row.map(f => ({ key: f.id, label: f.label, entries: f.entries, depth })))
 			: Array.from({ length: run.floor }, (_, i) => ({ key: `floor-${i + 1}`, label: `Floor ${i + 1}`, entries: null }))
 	);
-	const here = $derived(current ? Math.max(0, current.floors.findIndex((f) => f.id === run.floorId)) : run.floor - 1);
+	const here = $derived(current ? (current.connections ? steps.findIndex(s => s.key === run.floorId) : Math.max(0, steps.findIndex(s => s.key === run.floorId))) : run.floor - 1);
 	const left = $derived(actionsLeft(run, perTurn));
 	// Jacking out is saved at once (so no more NET Actions can be squeezed in);
 	// then the marker replays the climb to the top on a snapshot of the stairs.
 	let climbing = $state<number | null>(null);
 	let exitSteps = $state<Step[]>([]);
 	const reduceMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+	const trail = $derived(run.branchTrail?.at(-1) === run.floorId ? run.branchTrail : run.floorId ? [run.floorId] : []);
+	const moveAllowed = (index: number) => !moving && (!current?.connections || canFollow(current, run.floorId, steps[index]?.key, trail?.at(-2)));
+	async function savePosition(next: NetRun, before: NetRun, trail: string[]) {
+		moving = true;
+		notice = '';
+		try {
+			await onchange({ ...next, branchTrail: trail });
+			await syncCharacters();
+			if (characterSync.status === 'error' || characterSync.status === 'offline') {
+				await onchange(before);
+				notice = 'The move was not confirmed. Reconnect and refresh the Architecture.';
+				reload++;
+			}
+		} finally {
+			moving = false;
+		}
+	}
 	function move(index: number) {
-		onchange(current ? moveToFloor(run, current.floors[index]) : moveTo(run, index + 1));
+		const floor = current?.floors.find(f => f.id === steps[index]?.key);
+		if (current && (!floor || !moveAllowed(index))) return;
+		if (floor && current?.connections) {
+			const nextTrail = [...(trail ?? [])];
+			if (nextTrail.at(-2) === floor.id) nextTrail.pop();
+			else nextTrail.push(floor.id);
+			void savePosition(moveToFloor(run, floor), run, nextTrail);
+		} else void onchange(floor ? moveToFloor(run, floor) : moveTo(run, index + 1));
 	}
 
 	function choose(id: string) {
 		const a = architectures?.find((x) => x.id === id) ?? null;
 		const next = chooseArchitecture(run, a);
-		onchange(run.jackedIn && a?.floors[0] ? moveToFloor(next, a.floors[0]) : next);
+		const first = a && entrance(a);
+		if (run.jackedIn && a?.connections && !first) {
+			notice = 'The entrance has not been revealed.';
+			return;
+		}
+		if (run.jackedIn && first && a?.connections) void savePosition(moveToFloor(next, first), run, [first.id]);
+		else void onchange(run.jackedIn && first ? moveToFloor(next, first) : next);
 	}
 
 	function enter() {
 		notice = '';
 		const next = jackIn(run);
-		onchange(current?.floors[0] ? moveToFloor(next, current.floors[0]) : next);
+		const first = current && entrance(current);
+		if (current?.connections && !first) {
+			notice = 'The entrance has not been revealed.';
+			return;
+		}
+		if (first && current?.connections) void savePosition(moveToFloor(next, first), run, [first.id]);
+		else void onchange(first ? moveToFloor(next, first) : next);
 	}
 
 	function leave(safe: boolean) {
 		if (climbing !== null) return;
-		const from = here;
-		exitSteps = steps;
+		const replay = current?.connections
+			? (trail ?? []).map(id => steps.find(s => s.key === id)).filter((s): s is Step => !!s)
+			: steps;
+		const from = current?.connections ? replay.length - 1 : here;
+		exitSteps = replay;
 		notice = safe
 			? 'Jacked out. The Architecture resets: a new run starts from the top (Core p. 198).'
 			: 'Unsafe Jack Out: every enemy Black ICE you met and didn’t Derez takes effect on you now (Core p. 198). The Architecture resets.';
@@ -131,10 +177,10 @@
 
 <div class="row">
 	{#if run.jackedIn}
-		<button type="button" onclick={() => leave(true)} disabled={left === 0}>JACK OUT</button>
-		<button type="button" class="danger" onclick={() => leave(false)}>LEFT RANGE</button>
+		<button type="button" onclick={() => leave(true)} disabled={moving || left === 0}>JACK OUT</button>
+		<button type="button" class="danger" onclick={() => leave(false)} disabled={moving}>LEFT RANGE</button>
 	{:else}
-		<button type="button" onclick={enter} disabled={left === 0 || climbing !== null}>JACK IN</button>
+		<button type="button" onclick={enter} disabled={moving || left === 0 || climbing !== null}>JACK IN</button>
 	{/if}
 </div>
 <p class="dim small">
@@ -149,7 +195,7 @@
 <label class="arch">
 	<span>ARCHITECTURE</span>
 	{#if architectures && architectures.length}
-		<select value={run.architectureId ?? ''} onchange={(e) => choose(e.currentTarget.value)}>
+		<select disabled={moving} value={run.architectureId ?? ''} onchange={(e) => choose(e.currentTarget.value)}>
 			<option value="">None: count floors myself</option>
 			{#each architectures as a (a.id)}<option value={a.id}>{a.name}</option>{/each}
 		</select>
@@ -172,13 +218,14 @@
 			{#each Array.from({ length: perTurn }, (_, i) => i) as i (i)}<span class="pip" class:on={i < left}></span>{/each}
 		</span>
 		<span class="small">{left} / {perTurn} NET ACTIONS</span>
-		<button type="button" onclick={() => onchange(newTurn(run))}>END TURN</button>
+		<button type="button" disabled={moving} onclick={() => onchange(newTurn(run))}>END TURN</button>
 	</div>
 {/if}
 
 {#if run.jackedIn}
 	{#if current || !run.architectureId}
-		<NetStairs {steps} current={here} deeper canAct={left > 0} onmove={move} {onability} />
+		{#if current?.lockedExits?.includes(run.floorId ?? '')}<p role="status">Deeper exits are blocked until the GM clears the obstacle.</p>{/if}
+		<NetStairs {steps} current={here} deeper={!current?.connections} canMove={moveAllowed} canAct={!moving && left > 0} onmove={move} {onability} />
 	{/if}
 	{#if !current && !run.architectureId}
 		<div class="row">

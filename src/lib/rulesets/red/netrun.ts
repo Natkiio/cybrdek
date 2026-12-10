@@ -17,6 +17,8 @@ export interface NetRun {
 	/** With one: the revealed floor you're on, and its label for offline. */
 	floorId: string | null;
 	floorLabel: string;
+	/** Confirmed floors in this descent, used to retreat along the same route. */
+	branchTrail?: string[];
 	/** Booster program ids marked as running. */
 	running: string[];
 	/** NET Actions used this Turn (Core p. 197). */
@@ -46,13 +48,14 @@ export function netRunOf(extra: Record<string, unknown>): NetRun {
 		architectureName: typeof r.architectureName === 'string' ? r.architectureName : '',
 		floor: Number.isInteger(floor) && floor >= 1 ? floor : 1,
 		floorId: typeof r.floorId === 'string' ? r.floorId : null,
+		branchTrail: Array.isArray(r.branchTrail) ? r.branchTrail.filter((id): id is string => typeof id === 'string').slice(0, 100) : undefined,
 		floorLabel: typeof r.floorLabel === 'string' ? r.floorLabel : '',
 		running: Array.isArray(r.running) ? [...new Set(r.running.filter((id): id is string => typeof id === 'string'))] : [],
 		spent: Number.isInteger(r.spent) && (r.spent as number) >= 0 ? (r.spent as number) : 0
 	};
 }
 
-const TOP = { floor: 1, floorId: null, floorLabel: '' } as const;
+const TOP = { floor: 1, floorId: null, floorLabel: '', branchTrail: undefined } as const;
 
 /** Jacking in starts at the top floor, and is itself a NET Action (Core p. 198). */
 export const jackIn = (run: NetRun): NetRun => ({ ...run, ...TOP, jackedIn: true, spent: run.spent + 1 });

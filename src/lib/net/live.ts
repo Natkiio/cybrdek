@@ -1,13 +1,14 @@
 import { supabase } from '#lib/supabase/client.ts';
-import type { PlayerFloor } from '#lib/net/architecture.ts';
+import type { PlayerFloor, RevealedGraph } from '#lib/net/architecture.ts';
 
-export interface LiveRun {
+export interface LiveRun extends RevealedGraph {
   architectureId: string;
   architectureName: string;
   runnerName: string;
   isRunner: boolean;
   isGm: boolean;
   floorId: string | null;
+  arrivalFrom?: string;
   positionLabel: string | null;
   jackedIn: boolean;
   spent: number;

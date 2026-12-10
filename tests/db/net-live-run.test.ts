@@ -101,3 +101,42 @@ it('only the GM ends the shared run, and membership revocation removes access', 
   expect((await read(MEMBER)).error).toBe('42501');
   expect((await as(MEMBER, 'select * from public.net_live_run_updates')).rows).toEqual([]);
 });
+
+it('guards fork movement and projects only revealed connections', async () => {
+  const branch = {
+    ...state(), name: 'Fork test', entranceId: 'entry',
+    floors: [
+      { ...newFloor('entry', 'Entry'), revealed: true, exitLocked: true },
+      { ...newFloor('left', 'Left'), revealed: true },
+      newFloor('secret-branch', 'Secret branch'),
+      { ...newFloor('end', 'End'), revealed: true }
+    ],
+    connections: [{ from: 'entry', to: 'left' }, { from: 'entry', to: 'secret-branch' }, { from: 'left', to: 'end' }]
+  };
+  const saved = await as(GM, 'select public.save_net_architecture($1,null,0,$2) as v', [CAMPAIGN, JSON.stringify(branch)]);
+  expect(saved.error).toBeNull();
+  const id = (saved.rows[0].v as { architectures: { id: string; name: string }[] }).architectures.find(a => a.name === branch.name)!.id;
+  expect((await start(GM, id)).error).toBeNull();
+  const move = (user: string, floorId: string, branchTrail = [floorId]) => as(user, `update public.characters set data = jsonb_set(data, '{extra,netRun}', $1) where user_id=$2 and id='rook' returning id`, [
+    JSON.stringify({ jackedIn: true, architectureId: id, floorId, branchTrail }), PLAYER
+  ]);
+  expect((await move(OUTSIDER, 'entry')).rows).toEqual([]);
+  expect((await move(PLAYER, 'end')).error).toBe('23514');
+  expect((await move(PLAYER, 'entry')).error).toBeNull();
+  expect((await move(PLAYER, 'left')).error).toBe('23514');
+  expect((await move(PLAYER, 'secret-branch')).error).toBe('23514');
+  branch.floors[0].exitLocked = false;
+  expect((await as(GM, 'select public.save_net_architecture($1,$2,1,$3)', [CAMPAIGN, id, JSON.stringify(branch)])).error).toBeNull();
+  expect((await move(PLAYER, 'end')).error).toBe('23514');
+  expect((await move(PLAYER, 'left', ['entry', 'left'])).error).toBeNull();
+  expect((await move(PLAYER, 'end', ['entry', 'left', 'end'])).error).toBeNull();
+  expect((await move(PLAYER, 'end', ['entry', 'secret-branch', 'end'])).error).toBe('23514');
+  expect((await move(PLAYER, 'left', ['entry', 'left'])).error).toBeNull();
+  const gm = (await read(GM)).rows[0].v as { run: unknown };
+  expect(gm.run).toMatchObject({ floorId: 'left', positionLabel: 'Left', arrivalFrom: 'entry', connections: [
+    { from: 'entry', to: 'left' }, { from: 'left', to: 'end' }
+  ] });
+  const player = await as(PLAYER, 'select public.campaign_net_architectures($1) as v', [CAMPAIGN]);
+  expect(JSON.stringify(player.rows)).not.toMatch(/secret-branch|Secret branch/);
+  expect(JSON.stringify(gm)).not.toMatch(/secret-branch|Secret branch/);
+});
