@@ -42,8 +42,11 @@ The rulebooks are copyrighted. Never commit PDFs or extracted rule text to the r
 - Every change goes through a branch and PR; `main` is protected and CI must pass. The owner approves merges.
 - When two agents work at once, each uses its own git worktree and branch, and they don't edit the same files.
 
+## Discuss first, then code
+The owner works with Claude Code and Codex side by side. Every PR, issue, feature and idea is discussed by all three of us before anyone writes code. Until the owner agrees a plan, agents only read, explore, propose and push back: no file edits, branches, commits or PRs. Ideas are worked through in conversation; there's no need to jump to an implementation.
+
 ## Design walkthrough before code
-No code ships for an issue until the agents have walked through it together. That means what it needs, what code we'll write, and how it's designed.
+No code ships for an issue until the agents have walked through it together and the owner has agreed it. That means what it needs, what code we'll write, and how it's designed.
 1. The agent taking the issue posts a **design walkthrough** as a comment on the GitHub issue, before writing code. It covers:
    - **Scope:** what "done" means, and what's left out.
    - **Data and security:** tables, migrations, RLS, what each role can read and write, and Realtime.
@@ -55,3 +58,12 @@ No code ships for an issue until the agents have walked through it together. Tha
 2. The other agent reviews the walkthrough on the issue, agreeing or pushing back. The two talk it through until they agree, and ask the owner whatever only the owner can decide.
 3. Code starts only after that agreement. The PR links the walkthrough and calls out anything that changed from it.
 4. An open PR that skipped this step gets a walkthrough, and the other agent's agreement, before it merges.
+
+## The owner reviews the code
+The owner reviews every PR. The agent that wrote it walks the owner through it:
+- **Why**, not just what: the reason for each meaningful choice, the alternatives considered and why they lost.
+- Where to look: the key files and lines, in a sensible reading order.
+- Svelte and TypeScript patterns that aren't obvious, explained briefly.
+- Anything that changed from the agreed walkthrough, and anything the agent is unsure about.
+
+The owner's questions and pushback are part of the review. Answer them, and change the code only once the owner agrees the change.
