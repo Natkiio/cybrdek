@@ -32,7 +32,8 @@
 			id: a?.id ?? null,
 			revision: a?.revision ?? 0,
 			draft: a
-				? { name: a.name, gmNotes: a.gmNotes, floors: $state.snapshot(a.floors) }
+				? { name: a.name, gmNotes: a.gmNotes, floors: $state.snapshot(a.floors),
+					entranceId: a.entranceId, connections: $state.snapshot(a.connections) }
 				: newArchitecture()
 		};
 	}
@@ -44,7 +45,9 @@
 			{
 				name: a.name,
 				gmNotes: a.gmNotes,
-				floors: a.floors.map((f) => (f.id === floorId ? { ...f, revealed: !f.revealed } : f))
+				floors: a.floors.map((f) => (f.id === floorId ? { ...f, revealed: !f.revealed } : f)),
+				entranceId: a.entranceId,
+				connections: a.connections
 			},
 			a.id,
 			a.revision
