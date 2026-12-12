@@ -81,6 +81,7 @@
 	let outlines = $state(false);
 	let showPins = $state(true);
 	let mapFocus = $state<MapFocus | null>(null);
+	let focusedAreaId = $state<string | undefined>();
 	let headerHeight = $state(0);
 	onMount(() => {
 		const header = document.querySelector('header.bar');
@@ -104,6 +105,7 @@
 	const districts = $derived(
 		baseAreas.map((d) => (isVoyage ? { ...d, name: resolveDistrict(d, overrideFor(d.id), entries).name } : d))
 	);
+	const focusedArea = $derived(districts.find((area) => area.id === focusedAreaId));
 	// GM area editing (districts and wards), saved per campaign map.
 	let editingAreas = $state(false);
 	let areaStatus = $state('');
@@ -164,6 +166,7 @@
 			selectedPinId = undefined;
 			selectedDistrictId = undefined;
 			mapFocus = null;
+			focusedAreaId = undefined;
 			pins = [];
 			partyPins = [];
 			selectedPartyId = undefined;
@@ -387,6 +390,21 @@
 		selectedPartyId = undefined;
 	}
 
+	function focusArea(area: MapArea) {
+		if (!gm.isGm) return;
+		mapFocus = null;
+		focusedAreaId = area.id;
+		selectedPinId = undefined;
+		selectedPartyId = undefined;
+	}
+
+	function leaveFocus() {
+		focusedAreaId = undefined;
+		mapFocus = null;
+		selectedDistrictId = undefined;
+		focusWardId = undefined;
+	}
+
 	function editPin(pin: MapPin) {
 		if (gm.isGm) {
 			drawer = 'pin';
@@ -496,15 +514,24 @@
 				<AreaEditor map={currentMap} areas={baseAreas} onchange={saveEditedAreas} />
 			</section>
 		{:else}
+		{#key focusedAreaId ?? 'full-map'}
 		<CityMap map={currentMap} areas={districts} immersive selectionPopup={false}
-			{outlines} focus={mapFocus} bind:selectedId={selectedDistrictId}
+			outlines={outlines || !!focusedArea} focus={focusedArea ? { area: focusedArea } : mapFocus} bind:selectedId={selectedDistrictId}
 			onselect={(area) => {
+				if (focusedAreaId) return;
 				selectedPinId = undefined;
 				selectedPartyId = undefined;
 				// Districts are what you tap; a ward selects its district (the card lists its wards).
 				focusWardId = area?.kind === 'ward' ? area.id : undefined;
 				if (area?.kind === 'ward' && area.parentId) selectedDistrictId = area.parentId;
 			}} ontap={tapped} overlay={pinMarkers} />
+		{/key}
+		{/if}
+		{#if gm.isGm && focusedArea}
+			<div class="focus-bar" role="status" aria-label="Focused map area">
+				<span>FOCUSED {focusedArea.kind.toUpperCase()}: {focusedArea.name}</span>
+				<button type="button" onclick={leaveFocus}>BACK TO FULL MAP</button>
+			</div>
 		{/if}
 		{#if !draft && !partyDraft && tapMode === 'none' && !editingAreas}
 			{#if selectedParty && layer === 'party'}
@@ -531,11 +558,12 @@
 						{#if gm.isGm}<button type="button" onclick={() => editPin(selectedPin)}>EDIT PIN</button>{/if}
 					</div>
 				</aside>
-			{:else if menuPlaces}
+			{:else if menuPlaces && !focusedArea}
 				<aside class="selection" aria-label="Selected district" aria-live="polite">
 					<DistrictMenu places={menuPlaces} {focusWardId}
 						{selectedPinId} isGm={gm.isGm} loreFor={loreForArea} pinLore={(pin) => pinLore(pin, entries)} onpick={openPin}
 						partyPins={partyInDistrict} onpickParty={openPartyPin}
+						onfocus={focusArea}
 						onclose={() => selectedDistrictId = undefined} />
 					{#if gm.isGm && isVoyage}<button class="edit-district" type="button" onclick={() => drawer = 'district'}>EDIT DISTRICT</button>{/if}
 				</aside>
@@ -640,6 +668,8 @@
 	.card-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 	.read { display: inline-flex; align-items: center; color: var(--bright); }
 	.edit-district { margin: 0.75rem 0 0; }
+	.focus-bar { position: absolute; z-index: 3; left: 0.75rem; top: 0.75rem; max-width: calc(100% - 5rem); display: grid; gap: 0.35rem; padding: 0.5rem; border: 1px solid var(--bright); background: var(--bg-1); color: var(--bright); font-family: var(--f-label); font-size: 0.7rem; }
+	.focus-bar button { min-height: 44px; }
 	.dim { color: var(--muted); }
 	.layer-options { display: grid; gap: 0.5rem; }
 	.layer-options label { display: flex; align-items: center; gap: 0.5rem; min-height: 44px; }
