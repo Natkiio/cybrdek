@@ -285,6 +285,9 @@ for (const width of [390, 1280]) {
 				.map(([id, label]) => ({ id, label, entries: [] })),
 			connections: [{ from: 'entry', to: 'left' }, { from: 'entry', to: 'right' }, { from: 'left', to: 'end' }]
 		};
+		let rejectRight = false;
+		let rejected = 0;
+		const accepted = { eb: 0, floorId: '' };
 		let stored: Record<string, unknown> | null = null;
 		await page.context().route(/supabase\.co/, (route) => {
 			const req = route.request();
@@ -293,6 +296,13 @@ for (const width of [390, 1280]) {
 			if (path.endsWith('/campaign_net_architectures')) body = { canManage: false, architectures: [graph] };
 			else if (path.endsWith('/save_character')) {
 				const save = req.postDataJSON();
+				const extra = save.character_data.extra;
+				if (rejectRight && extra.netRun?.floorId === 'right') {
+					rejected++;
+					return route.fulfill({ status: 400, json: { code: '23514', message: 'That floor is not reachable.' } });
+				}
+				accepted.eb = extra.eb ?? 0;
+				accepted.floorId = extra.netRun?.floorId ?? '';
 				stored = { id: save.character_id, data: save.character_data, updated_at: save.saved_at, deleted_at: null };
 				body = save.saved_at;
 			} else if (path.endsWith('/my_characters')) body = stored ? [stored] : [];
@@ -308,6 +318,19 @@ for (const width of [390, 1280]) {
 		await expect(floor('Left')).toBeEnabled();
 		await expect(floor('Right')).toBeEnabled();
 		await expect(floor('End')).toBeDisabled();
+		if (width === 390) {
+			rejectRight = true;
+			await floor('Right').click();
+			await expect(page.getByText('The move was not confirmed.', { exact: false })).toBeVisible();
+			await expect(floor('Entry')).toHaveAttribute('aria-current', 'step');
+			await openFold(page, 'MONEY & RENT');
+			await page.getByLabel('Amount of eb').fill('25');
+			await page.getByRole('button', { name: 'GAIN', exact: true }).click();
+			await expect.poll(() => ({ ...accepted })).toEqual({ eb: 25, floorId: 'entry' });
+			expect(rejected).toBe(1);
+			rejectRight = false;
+			await openFold(page, 'IN THE NET');
+		}
 		await floor('Left').click();
 		await expect(floor('Entry')).toBeEnabled();
 		await expect(floor('Left')).toHaveAttribute('aria-current', 'step');
