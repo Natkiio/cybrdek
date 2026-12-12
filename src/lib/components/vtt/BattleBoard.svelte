@@ -6,8 +6,8 @@
 	// With the ruler on (#178), one finger measures instead: drag from one
 	// square to another, or tap the start and then the end. Pinch still zooms.
 	import { onMount, untrack } from 'svelte';
-	import { clampToMap, initials, snap, squaresBetween, step, type Grid } from '#lib/vtt/grid.ts';
-	import type { Token } from '#lib/vtt/api.ts';
+	import { cellOf, clampToMap, initials, snap, squaresBetween, step, type Grid } from '#lib/vtt/grid.ts';
+	import type { Reveal, Token } from '#lib/vtt/api.ts';
 
 	let {
 		imageUrl,
@@ -20,7 +20,10 @@
 		canMove,
 		onmove,
 		measuring = $bindable(false),
-		describe = (squares: number) => `${squares} SQ`
+		describe = (squares: number) => `${squares} SQ`,
+		fog = null,
+		revealing = false,
+		onreveal
 	}: {
 		imageUrl: string;
 		width: number;
@@ -35,7 +38,29 @@
 		measuring?: boolean;
 		/** What a measured distance reads as: the ruleset knows metres and range DVs. */
 		describe?: (squares: number) => string;
+		/**
+		 * Fog of war (#179): the revealed areas, and whether this viewer is the GM
+		 * (who sees through it, dimmed). Players are only ever sent the tokens in view.
+		 */
+		fog?: { reveals: readonly Reveal[]; gm: boolean } | null;
+		/** The GM is revealing: drag a rectangle, or tap one square. */
+		revealing?: boolean;
+		onreveal?: (area: Omit<Reveal, 'id'>) => void;
 	} = $props();
+
+	// The rectangle being dragged out while revealing, in map pixels.
+	let drawing = $state<Omit<Reveal, 'id'> | null>(null);
+	/** Grid corners: a revealed area always lines up with whole squares. */
+	const corner = (p: { x: number; y: number }) => clampToMap(snap(grid, p.x, p.y, 2), width, height);
+	function areaBetween(a: { x: number; y: number }, b: { x: number; y: number }): Omit<Reveal, 'id'> {
+		return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };
+	}
+	function squareAt(p: { x: number; y: number }): Omit<Reveal, 'id'> {
+		const { col, row } = cellOf(grid, p.x, p.y);
+		const x = Math.max(0, grid.x + col * grid.size);
+		const y = Math.max(0, grid.y + row * grid.size);
+		return { x, y, w: Math.min(grid.size, width - x), h: Math.min(grid.size, height - y) };
+	}
 
 	type Point = { x: number; y: number };
 	// `pending`: the start has been tapped and the next tap sets the end.
@@ -109,6 +134,7 @@
 		| { kind: 'token'; token: Token; startX: number; startY: number; moved: boolean }
 		| { kind: 'pinch'; distance: number }
 		| { kind: 'measure'; from: Point; startX: number; startY: number; moved: boolean }
+		| { kind: 'reveal'; from: Point; startX: number; startY: number; moved: boolean }
 		| null = null;
 
 	const distance = () => {
@@ -123,6 +149,8 @@
 		if (pointers.size === 2) {
 			gesture = { kind: 'pinch', distance: distance() };
 			dragging = null;
+		} else if (revealing) {
+			gesture = { kind: 'reveal', from: toMap(event.clientX, event.clientY), startX: event.clientX, startY: event.clientY, moved: false };
 		} else if (measuring) {
 			gesture = { kind: 'measure', from: pointAt(event, token), startX: event.clientX, startY: event.clientY, moved: false };
 		} else if (token && canMove(token)) {
@@ -149,6 +177,9 @@
 				view = { ...view, x: gesture.viewX + dx, y: gesture.viewY + dy };
 				touched = true;
 			}
+		} else if (gesture?.kind === 'reveal') {
+			if (Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) > TAP_PX) gesture.moved = true;
+			if (gesture.moved) drawing = areaBetween(corner(gesture.from), corner(toMap(event.clientX, event.clientY)));
 		} else if (gesture?.kind === 'measure') {
 			if (Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) > TAP_PX) gesture.moved = true;
 			if (gesture.moved) ruler = { from: gesture.from, to: pointAt(event), pending: false };
@@ -164,7 +195,11 @@
 		const done = gesture;
 		if (pointers.size > 0) return; // still pinching or panning with the other finger
 		gesture = null;
-		if (done?.kind === 'measure') {
+		if (done?.kind === 'reveal') {
+			const area = done.moved ? drawing : squareAt(done.from);
+			drawing = null;
+			if (area && area.w > 0 && area.h > 0) onreveal?.(area);
+		} else if (done?.kind === 'measure') {
 			if (done.moved) return;
 			// A tap: the end of a ruler already started, or the start of a new one.
 			ruler = ruler?.pending ? { ...ruler, to: done.from, pending: false } : { from: done.from, to: done.from, pending: true };
@@ -193,6 +228,7 @@
 		if (pointers.size === 0) {
 			gesture = null;
 			dragging = null;
+			drawing = null;
 		}
 	}
 
@@ -225,7 +261,7 @@
 <div class="board">
 	<div
 		class="viewport"
-		class:measuring
+		class:measuring={measuring || revealing}
 		bind:this={viewport}
 		role="application"
 		aria-label="Battle map. Drag to pan, pinch or scroll to zoom."
@@ -247,6 +283,18 @@
 					</defs>
 					<rect width={width} height={height} fill="url(#vtt-grid)" />
 				{/if}
+				{#if fog}
+					<!-- Fog of war: covered everywhere except the revealed areas. -->
+					<mask id="vtt-fog">
+						<rect width={width} height={height} fill="white" />
+						{#each fog.reveals as r (r.id)}<rect x={r.x} y={r.y} width={r.w} height={r.h} fill="black" />{/each}
+					</mask>
+					<rect class="fog" class:gm={fog.gm} width={width} height={height} mask="url(#vtt-fog)" />
+					{#if fog.gm}
+						{#each fog.reveals as r (r.id)}<rect class="revealed" x={r.x} y={r.y} width={r.w} height={r.h} />{/each}
+					{/if}
+				{/if}
+				{#if drawing}<rect class="drawing" x={drawing.x} y={drawing.y} width={drawing.w} height={drawing.h} />{/if}
 				{#each tokens as token (token.id)}
 					{@const at = where(token)}
 					{@const r = radius(token)}
@@ -321,6 +369,10 @@
 	.ring { fill: none; stroke: var(--red-soft); stroke-width: 3; stroke-dasharray: 8 5; vector-effect: non-scaling-stroke; }
 	.token:focus-visible .face { stroke: var(--bright); stroke-width: 6; }
 	.viewport.measuring { cursor: crosshair; }
+	.fog { fill: var(--bg-0); }
+	.fog.gm { opacity: 0.6; }
+	.revealed { fill: none; stroke: var(--bright); stroke-width: 2; stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; }
+	.drawing { fill: var(--bright-glow); stroke: var(--bright); stroke-width: 2; vector-effect: non-scaling-stroke; }
 	.ruler line { stroke: var(--bright); stroke-width: 3; stroke-dasharray: 10 6; vector-effect: non-scaling-stroke; }
 	.ruler circle { fill: var(--red); stroke: var(--bright); stroke-width: 2; vector-effect: non-scaling-stroke; }
 	.readout {
