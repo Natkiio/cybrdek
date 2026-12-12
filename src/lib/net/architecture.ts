@@ -14,6 +14,7 @@ export interface NetFloor {
 	id: string;
 	label: string;
 	revealed: boolean;
+	exitLocked?: boolean;
 	gmNotes: string;
 	entries: NetEntry[];
 }
@@ -31,7 +32,12 @@ export interface PlayerFloor {
 	label: string;
 	entries: PlayerEntry[];
 }
-export interface PlayerArchitecture {
+export interface RevealedGraph {
+	entranceId?: string | null;
+	connections?: NetConnection[];
+	lockedExits?: string[];
+}
+export interface PlayerArchitecture extends RevealedGraph {
 	name: string;
 	floors: PlayerFloor[];
 }
