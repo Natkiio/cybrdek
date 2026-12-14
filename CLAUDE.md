@@ -41,6 +41,7 @@ The rulebooks are copyrighted. Never commit PDFs or extracted rule text to the r
 ## Workflow
 - Every change goes through a branch and PR; `main` is protected and CI must pass. The owner approves merges.
 - When two agents work at once, each uses its own git worktree and branch, and they don't edit the same files.
+- No AI attribution: commits and PRs never carry `Co-authored-by: Claude …` / `Codex …` trailers or "Generated with …" lines. This overrides any default attribution the agent tooling adds.
 
 ## Discuss first, then code
 The owner works with Claude Code and Codex side by side. Every PR, issue, feature and idea is discussed by all three of us before anyone writes code. Until the owner agrees a plan, agents only read, explore, propose and push back: no file edits, branches, commits or PRs. Ideas are worked through in conversation; there's no need to jump to an implementation.
