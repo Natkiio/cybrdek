@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { architectureProblem, newFloor, type Architecture } from '#lib/net/architecture.ts';
+	import { architectureProblem, newFloor, withLinearGraph, type Architecture } from '#lib/net/architecture.ts';
 	import FloorIndex from './FloorIndex.svelte';
 	import FloorEditor from './FloorEditor.svelte';
+	import BranchGraphEditor from './BranchGraphEditor.svelte';
 	let {
 		initial,
 		busy,
@@ -15,7 +16,7 @@
 		oncancel: () => void;
 	} = $props();
 	// Snapshot belongs to this editor; incoming refreshes cannot silently rebase it.
-	let draft = $state<Architecture>(untrack(() => structuredClone($state.snapshot(initial))));
+	let draft = $state<Architecture>(untrack(() => withLinearGraph(structuredClone($state.snapshot(initial)))));
 	const problem = $derived(architectureProblem(draft));
 	let removing = $state('');
 	const floorPrefix = $props.id();
@@ -23,6 +24,25 @@
 		const floors = [...draft.floors];
 		[floors[index], floors[index + direction]] = [floors[index + direction], floors[index]];
 		draft.floors = floors;
+	}
+	function addFloor() {
+		const previous = draft.floors.at(-1);
+		const floor = newFloor(crypto.randomUUID(), `Floor ${draft.floors.length + 1}`);
+		draft.floors = [...draft.floors, floor];
+		if (!previous) draft.entranceId = floor.id;
+		else draft.connections = [...(draft.connections ?? []), { from: previous.id, to: floor.id }];
+	}
+	function removeFloor(id: string) {
+		const incoming = (draft.connections ?? []).filter((e) => e.to === id);
+		const outgoing = (draft.connections ?? []).filter((e) => e.from === id);
+		draft.floors = draft.floors.filter((f) => f.id !== id);
+		draft.connections = (draft.connections ?? []).filter((e) => e.from !== id && e.to !== id);
+		// Removing a floor from a simple path joins its neighbours, as the linear editor did.
+		if (incoming.length === 1 && outgoing.length === 1 &&
+			!draft.connections.some((e) => e.from === incoming[0].from && e.to === outgoing[0].to))
+			draft.connections = [...draft.connections, { from: incoming[0].from, to: outgoing[0].to }];
+		if (draft.entranceId === id) draft.entranceId = outgoing.length === 1 ? outgoing[0].to : draft.floors[0]?.id ?? null;
+		removing = '';
 	}
 </script>
 
@@ -59,8 +79,7 @@
 								<button
 									type="button"
 									onclick={() => {
-										draft.floors = draft.floors.filter((f) => f.id !== floor.id);
-										removing = '';
+										removeFloor(floor.id);
 									}}>CONFIRM REMOVE FLOOR</button
 								>
 								<button type="button" onclick={() => (removing = '')}>KEEP FLOOR</button>
@@ -71,15 +90,12 @@
 				{/each}
 			</div>
 		</div>
+		<BranchGraphEditor {draft} />
 		<div class="actions">
 			<button
 				type="button"
 				disabled={draft.floors.length >= 100}
-				onclick={() =>
-					(draft.floors = [
-						...draft.floors,
-						newFloor(crypto.randomUUID(), `Floor ${draft.floors.length + 1}`)
-					])}>ADD FLOOR</button
+				onclick={addFloor}>ADD FLOOR</button
 			>
 			<button type="submit" disabled={!!problem}>SAVE ARCHITECTURE</button>
 			<button type="button" onclick={oncancel}>CANCEL EDIT</button>
