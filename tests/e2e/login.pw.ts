@@ -119,12 +119,13 @@ test('the GM keeps the email link, then can set a password', async ({ page }) =>
 	expect(fake.passwords).toEqual(['a-new-password']);
 });
 
-test('signed out, home offers one account; CREATE ACCOUNT opens the welcome page ready to sign up (#109)', async ({ page }) => {
+test('signed out, home opens on the splash; CREATE ACCOUNT opens the welcome page ready to sign up (#109, #192)', async ({ page }) => {
 	const fake = fresh();
 	await fakeSupabase(page, fake);
 	await page.goto('/');
-	await expect(page.getByRole('heading', { name: 'NEW HERE?' })).toBeVisible();
-	await page.getByRole('link', { name: 'CREATE ACCOUNT' }).click();
+	const splash = page.getByRole('region', { name: /campaigns in one place/ });
+	await expect(splash).toBeVisible();
+	await splash.getByRole('link', { name: 'CREATE ACCOUNT' }).click();
 	await expect(page).toHaveURL(/\/account\?new$/);
 	await expect(page.getByRole('heading', { name: 'WELCOME TO CYBRDEK' })).toBeVisible();
 	await expect(page.getByPlaceholder('Choose a password (8+ characters)')).toBeVisible();
@@ -136,7 +137,8 @@ test('signed out, home offers one account; CREATE ACCOUNT opens the welcome page
 	await expect(page.getByText('Signed in as')).toBeVisible();
 	await expect(page.getByText(/not in it/)).toBeVisible();
 	await page.goto('/');
-	await expect(page.getByRole('heading', { name: 'NEW HERE?' })).toHaveCount(0);
+	await expect(page.getByRole('heading', { name: 'Home' })).toBeAttached();
+	await expect(page.getByRole('region', { name: /campaigns in one place/ })).toHaveCount(0);
 	expect(fake.accounts['new@example.com']).toBe('long-enough');
 });
 
