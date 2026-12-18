@@ -11,6 +11,7 @@
 	import { gm } from '#lib/supabase/gm.svelte.ts';
 	import CharacterPortrait from '#lib/components/CharacterPortrait.svelte';
 	import NextSession from '#lib/components/campaigns/NextSession.svelte';
+	import AsciiSplash from '#lib/components/AsciiSplash.svelte';
 
 	let me = $state<{ id: string; summary: PartyMember } | null>(null);
 	let runners = $state<{ id: string; summary: PartyMember }[]>([]);
@@ -67,15 +68,8 @@
 <h1 class="sr-only">Home</h1>
 
 {#if gm.ready && !gm.email}
-	<!-- Signed out (#109): one account for everything, or carry on without one. -->
-	<section class="welcome" aria-labelledby="welcome-title">
-		<h2 id="welcome-title" class="section-title">NEW HERE?</h2>
-		<p class="dim">One account keeps your characters safe and lets you join a campaign or run your own as its GM.</p>
-		<div class="choices">
-			<a href="/account">LOG IN</a>
-			<a href="/account?new" class="primary">CREATE ACCOUNT</a>
-		</div>
-	</section>
+	<!-- Signed out: the splash (#192). The device dashboard stays below it for now. -->
+	<AsciiSplash />
 {/if}
 
 <div class="dashboard wide-page">
@@ -119,39 +113,6 @@
 </div>
 
 <style>
-	.welcome {
-		border: 1px solid var(--frame-dim);
-		padding: 0.75rem;
-		margin-bottom: 1rem;
-	}
-
-	.welcome p {
-		margin: 0.25rem 0 0.75rem;
-	}
-
-	.choices {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.5rem;
-	}
-
-	.choices a {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		min-height: 44px;
-		padding: 0 1rem;
-		border: 1px solid var(--frame-dim);
-		color: var(--value);
-		flex: 1 1 10rem;
-		text-decoration: none;
-	}
-
-	.choices .primary {
-		color: var(--bright);
-		border-color: var(--bright);
-	}
-
 	.me {
 		border: 1px solid var(--red);
 		background: var(--bg-1);
