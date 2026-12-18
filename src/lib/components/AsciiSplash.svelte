@@ -1,6 +1,6 @@
 <script lang="ts">
-	// The signed-out splash (#192, #194): a giant eye hangs over an ASCII night city,
-	// crying digits onto the streets and following the pointer.
+	// The signed-out splash (#192, #196): a dark red moon hangs over an ASCII night
+	// city, bleeding streams of digits onto the streets.
 	// The picture is drawn by a plain canvas renderer; this component only starts
 	// it, and the cleanup returned from the effect stops it when Home unmounts.
 	import { startAscii } from '#lib/splash/ascii.ts';
@@ -15,7 +15,7 @@
 </script>
 
 <section class="splash" aria-labelledby="splash-title">
-	<div class="art" role="img" aria-label="Animated ASCII art: a giant anime eye hangs over a night city like a moon, crying streams of digits onto the streets">
+	<div class="art" role="img" aria-label="Animated ASCII art: a dark red moon hangs over a night city, bleeding streams of digits onto the streets">
 		<canvas bind:this={canvas}></canvas>
 		<div class="scan"></div>
 	</div>
