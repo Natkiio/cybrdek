@@ -1,14 +1,18 @@
-// The signed-out splash (#192): a live ASCII picture of a rogue AI staring out
-// over a night city.
+// The signed-out splash: a live ASCII picture of a giant eye hanging over a
+// night city like a moon, crying streams of digits down onto the streets. The
+// iris follows the pointer. (#192 made the renderer; #194 swapped in the eye.)
 //
 // How it works: each frame draws a greyscale scene onto a tiny offscreen canvas
 // with one pixel per character cell, reads that back as brightness, and turns
 // each cell into a dot, a symbol, a letter or a solid block. A blurred copy is
 // added on top for the bloom. Nothing here knows about Svelte.
 
+import eyeUrl from './eye.webp';
+
 const DENSE = 'ABDEGHKMNRSWXZ08$%&#@';
 const THIN = 'cvxrzjtfil17?<>';
 const SYM = '-=+*:;~';
+const DIGITS = '0123456789';
 
 /** Cheap, repeatable hash of two integers to [0, 1). */
 export function hash(a: number, b: number): number {
@@ -17,7 +21,7 @@ export function hash(a: number, b: number): number {
 	return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-/** Bucket 0–3 is text (dim to bright red), 4 a red block, 5 a white block. */
+/** Bucket 0–3 is text (dim to bright red), 4 a red block, 5 a white block, 6 white text (only the heads of the digit tears). */
 export type Glyph = { bucket: number; char: string; half?: boolean } | null;
 
 /**
@@ -44,76 +48,34 @@ function rgb(css: string, fallback: [number, number, number]): [number, number, 
 	return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-/** The face, drawn once from soft light and shadow (face coords 400 × 520). */
-function drawFace(): HTMLCanvasElement {
+/**
+ * The eye picture, prepared once: shrunk to 110 × 110 with a slight blur so its
+ * own texture melts into light and dark, then levels stretched and pushed dark.
+ */
+function prepareEye(im: HTMLImageElement): HTMLCanvasElement {
 	const c = document.createElement('canvas');
-	c.width = 400;
-	c.height = 520;
-	const f = c.getContext('2d')!;
-	const blob = (x: number, y: number, rx: number, ry: number, v: number, a: number, rot = 0) => {
-		f.save();
-		f.translate(x, y);
-		f.rotate(rot);
-		f.scale(rx, ry);
-		const q = f.createRadialGradient(0, 0, 0, 0, 0, 1);
-		q.addColorStop(0, `rgba(${v},${v},${v},${a})`);
-		q.addColorStop(1, `rgba(${v},${v},${v},0)`);
-		f.fillStyle = q;
-		f.beginPath();
-		f.arc(0, 0, 1, 0, 7);
-		f.fill();
-		f.restore();
-	};
-	f.beginPath();
-	f.moveTo(200, 30);
-	f.bezierCurveTo(320, 30, 362, 140, 352, 250);
-	f.bezierCurveTo(346, 352, 300, 440, 205, 498);
-	f.bezierCurveTo(105, 440, 56, 352, 48, 250);
-	f.bezierCurveTo(40, 140, 80, 30, 200, 30);
-	f.closePath();
-	f.clip();
-	// Lit from the right; the left half falls into the dark.
-	let q = f.createRadialGradient(268, 300, 10, 225, 280, 265);
-	q.addColorStop(0, grey(175));
-	q.addColorStop(0.5, grey(108));
-	q.addColorStop(1, grey(14));
-	f.fillStyle = q;
-	f.fillRect(0, 0, 400, 520);
-	q = f.createLinearGradient(40, 0, 265, 0);
-	q.addColorStop(0, 'rgba(0,0,0,.9)');
-	q.addColorStop(0.55, 'rgba(0,0,0,.3)');
-	q.addColorStop(1, 'rgba(0,0,0,0)');
-	f.fillStyle = q;
-	f.fillRect(0, 0, 400, 520);
-	q = f.createLinearGradient(0, 20, 0, 175);
-	q.addColorStop(0, 'rgba(0,0,0,.97)');
-	q.addColorStop(1, 'rgba(0,0,0,0)');
-	f.fillStyle = q;
-	f.fillRect(0, 0, 400, 175);
-	q = f.createLinearGradient(0, 430, 0, 520);
-	q.addColorStop(0, 'rgba(0,0,0,0)');
-	q.addColorStop(1, 'rgba(0,0,0,.8)');
-	f.fillStyle = q;
-	f.fillRect(0, 430, 400, 90);
-	blob(268, 226, 56, 14, 255, 0.24, -0.05); // brow
-	blob(140, 226, 44, 12, 255, 0.1);
-	blob(140, 264, 72, 44, 0, 0.97); // eye sockets
-	blob(262, 264, 70, 42, 0, 0.92);
-	blob(214, 330, 11, 72, 255, 0.45); // nose
-	blob(181, 342, 22, 62, 0, 0.6);
-	blob(212, 386, 26, 18, 255, 0.45);
-	blob(186, 399, 14, 7, 0, 0.9);
-	blob(232, 399, 14, 7, 0, 0.85);
-	blob(205, 413, 42, 9, 0, 0.6);
-	blob(294, 345, 50, 66, 255, 0.38, -0.3); // cheekbone
-	blob(302, 412, 40, 42, 0, 0.4);
-	blob(110, 360, 40, 70, 0, 0.5);
-	blob(208, 446, 58, 7, 0, 0.95); // mouth
-	blob(212, 431, 45, 9, 0, 0.35);
-	blob(218, 463, 40, 10, 255, 0.28);
-	blob(218, 490, 34, 16, 255, 0.22); // chin
+	c.width = c.height = 110;
+	const x = c.getContext('2d', { willReadFrequently: true })!;
+	x.imageSmoothingQuality = 'high';
+	x.filter = 'blur(1px)';
+	x.drawImage(im, 0, 0, 110, 110);
+	x.filter = 'none';
+	const d = x.getImageData(0, 0, 110, 110), a = d.data, n = 110 * 110;
+	const L = new Float32Array(n);
+	for (let i = 0; i < n; i++) L[i] = a[i * 4];
+	const sorted = Float32Array.from(L).sort();
+	const lo = sorted[Math.floor(n * 0.02)], hi = sorted[Math.floor(n * 0.985)];
+	for (let i = 0; i < n; i++) {
+		const v = Math.pow(Math.max(0, Math.min(1, (L[i] - lo) / (hi - lo || 1))), 1.15) * 0.85 * 255;
+		a[i * 4] = a[i * 4 + 1] = a[i * 4 + 2] = v;
+		a[i * 4 + 3] = 255;
+	}
+	x.putImageData(d, 0, 0);
 	return c;
 }
+
+/** Where the digit tears start, along the lower lid, in the eye picture's 400 × 400 space. */
+const TEAR_SOURCES = [[120, 250], [146, 258], [170, 262], [194, 264], [218, 262], [242, 256], [262, 248]];
 
 type Building = { x: number; w: number; top: number; shade: number; layer: number; i: number; spire?: boolean };
 
@@ -129,9 +91,10 @@ export function startAscii(canvas: HTMLCanvasElement, still = false): () => void
 	const red = (a: number) => `rgba(${rr},${rg},${rb},${a})`;
 	// The hottest spots are white with a touch of red, as light blooms.
 	const hot = `rgb(${Math.round(wr * 0.9 + rr * 0.1)},${Math.round(wg * 0.9 + rg * 0.1)},${Math.round(wb * 0.9 + rb * 0.1)})`;
-	const BUCKETS = [red(0.32), red(0.48), red(0.66), red(0.92), red(1), hot];
-	const FACE = drawFace();
-	const mouse = { x: 0.5, y: 0.4 };
+	const BUCKETS = [red(0.32), red(0.48), red(0.66), red(0.92), red(1), hot, hot];
+	const mouse = { x: 0.5, y: 0.35 };
+	const gaze = { x: 0, y: 0 };
+	let eye: HTMLCanvasElement | null = null;
 
 	let ctx: CanvasRenderingContext2D, g: HTMLCanvasElement, gx: CanvasRenderingContext2D;
 	let b: HTMLCanvasElement, bx: CanvasRenderingContext2D, dots: HTMLCanvasElement;
@@ -185,7 +148,7 @@ export function startAscii(canvas: HTMLCanvasElement, still = false): () => void
 		for (let i = 0; i < seed.length; i++) seed[i] = hash(i, 7);
 		VH = (100 * r.height) / r.width;
 		blds = [];
-		for (const [layer, lo, span, shade] of [[0, 0.5, 0.24, 78], [1, 0.7, 0.17, 50]]) {
+		for (const [layer, lo, span, shade] of [[0, 0.64, 0.16, 78], [1, 0.78, 0.12, 50]]) {
 			let x = -3, i = 0;
 			while (x < 103) {
 				const w = 3 + hash(i, layer + 11) * 7;
@@ -194,8 +157,11 @@ export function startAscii(canvas: HTMLCanvasElement, still = false): () => void
 				i++;
 			}
 		}
-		blds.push({ x: 5, w: 4, top: VH * 0.3, shade: 82, layer: 0, i: 90, spire: true });
-		blds.push({ x: 87, w: 5, top: VH * 0.36, shade: 82, layer: 0, i: 91, spire: true });
+		// tall towers either side of the eye
+		blds.push({ x: 3, w: 6, top: VH * 0.2, shade: 82, layer: 1, i: 90, spire: true });
+		blds.push({ x: 13, w: 4, top: VH * 0.48, shade: 70, layer: 0, i: 92 });
+		blds.push({ x: 90, w: 7, top: VH * 0.24, shade: 82, layer: 1, i: 91, spire: true });
+		blds.push({ x: 83, w: 5, top: VH * 0.52, shade: 70, layer: 0, i: 93 });
 		blds.sort((p, q) => p.layer - q.layer);
 		return true;
 	}
@@ -225,116 +191,88 @@ export function startAscii(canvas: HTMLCanvasElement, still = false): () => void
 		}
 	}
 
-	function scene(t: number) {
+	/**
+	 * The eye: the picture, then the inside of the eye drawn again shifted toward
+	 * the pointer, clipped to the lids. Inside the lids the picture is near-black,
+	 * so what reads as the iris (its highlight and glint) is what moves.
+	 */
+	function drawEye(o: CanvasRenderingContext2D, img: HTMLCanvasElement, t: number) {
+		gaze.x += (Math.max(-1, Math.min(1, (mouse.x - 0.5) * 2.2)) - gaze.x) * 0.08;
+		gaze.y += (Math.max(-1, Math.min(1, (mouse.y - 0.35) * 2.2)) - gaze.y) * 0.08;
+		const tremble = Math.sin(t * 5.3) * 1.2 + Math.sin(t * 8.1) * 0.6;
+		const cx = 200, cy = 172, dx = gaze.x * 26 + tremble, dy = gaze.y * 14;
+		o.drawImage(img, 0, 0, 400, 400);
+		o.save();
+		o.beginPath();
+		o.ellipse(cx, cy, 106, 68, 0, 0, 7);
+		o.clip();
+		o.fillStyle = '#000';
+		o.fillRect(0, 0, 400, 400);
+		o.beginPath();
+		o.ellipse(cx + dx, cy + dy, 96, 62, 0, 0, 7);
+		o.clip();
+		o.drawImage(img, dx, dy, 400, 400);
+		o.restore();
+	}
+
+	/** Draws the scene; returns where the digit tears start, in drawing units. */
+	function scene(t: number): number[][] {
 		const o = ox, w = 100, h = VH;
 		o.setTransform(1, 0, 0, 1, 0, 0);
 		o.globalCompositeOperation = 'source-over';
+		o.globalAlpha = 1;
 		o.fillStyle = '#000';
 		o.fillRect(0, 0, cols, rows);
 		// Drawing units are square: 100 across, VH down.
 		o.setTransform(cols / w, 0, 0, rows / h, 0, 0);
+		// A big square panel in the sky. The eye sits 43% across its picture, so on
+		// a phone the panel shifts right to centre the eye itself.
 		const wide = h < 80;
-		const R = wide ? h * 0.36 : Math.min(32, h * 0.27);
-		const cx = wide ? 66 : 50, cy = h * (wide ? 0.43 : 0.3);
+		const S = wide ? h * 0.9 : 94;
+		const cx = wide ? 62 : 50 + S * 0.09, cy = wide ? h * 0.42 : S * 0.5 + 4;
+		const x0 = cx - S / 2, y0 = cy - S / 2, k = S / 400;
+		const glitch = t % 4.7 < 0.2;
 
 		o.globalCompositeOperation = 'lighter';
-		const glow = o.createRadialGradient(cx, cy, R * 0.3, cx, cy, R * 2.4);
-		glow.addColorStop(0, grey(22));
-		glow.addColorStop(1, grey(0));
-		o.fillStyle = glow;
+		let lg: CanvasGradient = o.createRadialGradient(cx, cy, S * 0.4, cx, cy, S);
+		lg.addColorStop(0, grey(40));
+		lg.addColorStop(1, grey(0));
+		o.fillStyle = lg;
 		o.fillRect(0, 0, w, h);
-		let lg = o.createLinearGradient(0, h * 0.45, 0, h);
+		lg = o.createLinearGradient(0, h * 0.5, 0, h);
 		lg.addColorStop(0, grey(0));
 		lg.addColorStop(1, grey(26));
 		o.fillStyle = lg;
-		o.fillRect(0, h * 0.45, w, h * 0.55);
-		// halo rings
-		o.save();
-		o.translate(cx, cy);
-		o.rotate(t * 0.15);
-		o.setLineDash([R * 0.25, R * 0.12]);
-		o.lineWidth = R * 0.03;
-		o.strokeStyle = grey(80);
-		o.beginPath();
-		o.arc(0, 0, R * 1.42, 0, 7);
-		o.stroke();
-		o.rotate(-t * 0.38);
-		o.setLineDash([R * 0.03, R * 0.07]);
-		o.lineWidth = R * 0.018;
-		o.strokeStyle = grey(60);
-		o.beginPath();
-		o.arc(0, 0, R * 1.6, 0, 7);
-		o.stroke();
-		o.restore();
-		o.setLineDash([]);
-
+		o.fillRect(0, h * 0.5, w, h * 0.5);
 		o.globalCompositeOperation = 'source-over';
-		for (const bd of blds) if (bd.layer === 0) building(o, bd, t, false);
 
-		// the face
-		const k = ((R * 2.3) / 520) * (1 + 0.006 * Math.sin(t * 1.2));
-		const glitch = t % 4.7 < 0.2;
 		o.save();
-		o.translate(cx - 200 * k, cy - 262 * k);
+		o.beginPath();
+		o.rect(x0, y0, S, S);
+		o.clip();
+		o.translate(x0, y0);
 		o.scale(k, k);
 		o.globalAlpha = glitch ? 0.55 + 0.45 * hash(Math.floor(t * 30), 3) : 1;
-		o.drawImage(FACE, 0, 0);
+		if (eye) drawEye(o, eye, t);
 		o.globalAlpha = 1;
-		// Eyes: staring, following the pointer, a slow blink, slit pupils in a glitch.
-		const mx = Math.max(-1, Math.min(1, (mouse.x - 0.5) * 2));
-		const my = Math.max(-1, Math.min(1, (mouse.y - 0.4) * 2));
-		const bp = t % 7.3, open = bp < 0.24 ? Math.abs(bp - 0.12) / 0.12 : 1;
-		const pulse = 1 + 0.12 * Math.sin(t * 2.2);
-		for (const ex of [140, 262]) {
-			const ey = 266, lx = ex + mx * 10, ly = ey + my * 5;
-			o.globalCompositeOperation = 'lighter';
-			let q = o.createRadialGradient(lx, ly, 0, lx, ly, 75 * pulse);
-			q.addColorStop(0, 'rgba(255,255,255,.42)');
-			q.addColorStop(1, 'rgba(255,255,255,0)');
+		// soften the panel's top and side edges into the night
+		for (const [ax, ay, bx2, by] of [[0, 0, 0, 60], [0, 0, 40, 0], [400, 0, 360, 0]]) {
+			const q = o.createLinearGradient(ax, ay, bx2, by);
+			q.addColorStop(0, 'rgba(0,0,0,.85)');
+			q.addColorStop(1, 'rgba(0,0,0,0)');
 			o.fillStyle = q;
-			o.fillRect(lx - 80, ly - 80, 160, 160);
-			o.globalCompositeOperation = 'source-over';
-			o.save();
-			o.beginPath();
-			o.ellipse(ex, ey, 48, 27 * open + 0.1, 0, 0, 7);
-			o.clip();
-			o.fillStyle = grey(45);
-			o.fillRect(ex - 50, ey - 30, 100, 60);
-			q = o.createRadialGradient(lx, ly, 3, lx, ly, 23 * pulse);
-			q.addColorStop(0, grey(255));
-			q.addColorStop(0.7, grey(230));
-			q.addColorStop(1, grey(120));
-			o.fillStyle = q;
-			o.beginPath();
-			o.arc(lx, ly, 23 * pulse, 0, 7);
-			o.fill();
-			o.fillStyle = '#000';
-			o.beginPath();
-			o.ellipse(lx, ly, glitch ? 3 : 8, glitch ? 21 : 8, 0, 0, 7);
-			o.fill();
-			o.fillStyle = grey(30);
-			o.fillRect(ex - 50, ey - 27 * open - 3, 100, 8);
-			o.restore();
-		}
-		// a stream of data running down from one eye
-		o.globalCompositeOperation = 'lighter';
-		for (let j = 0; j < 26; j++) {
-			const y = (t * 55 + j * 19) % 230;
-			const a = (1 - y / 230) * (0.55 + 0.45 * hash(j, Math.floor(t * 12)));
-			o.fillStyle = `rgba(255,255,255,${a})`;
-			o.fillRect(126 + Math.sin(y * 0.045 + j) * 5, 288 + y, 10, 11);
+			o.fillRect(0, 0, 400, 400);
 		}
 		o.restore();
 
-		o.globalCompositeOperation = 'source-over';
-		for (const bd of blds) if (bd.layer === 1) building(o, bd, t, true);
+		for (const bd of blds) building(o, bd, t, bd.layer === 1);
 
 		// rain and a slow scan beam
 		o.globalCompositeOperation = 'lighter';
-		o.strokeStyle = grey(70);
+		o.strokeStyle = grey(60);
 		o.lineWidth = 0.18;
 		o.beginPath();
-		for (let n = 0; n < 80; n++) {
+		for (let n = 0; n < 70; n++) {
 			const sp = 22 + hash(n, 3) * 30;
 			const y = ((hash(n, 2) * h * 1.2 + t * sp) % (h * 1.2)) - h * 0.1;
 			const x = (hash(n, 1) * 110 - 5 + y * 0.15) % 105;
@@ -345,21 +283,44 @@ export function startAscii(canvas: HTMLCanvasElement, still = false): () => void
 		const sy = (((t * 0.12) % 1.4) - 0.2) * h;
 		lg = o.createLinearGradient(0, sy - 5, 0, sy + 5);
 		lg.addColorStop(0, grey(0));
-		lg.addColorStop(0.5, grey(42));
+		lg.addColorStop(0.5, grey(40));
 		lg.addColorStop(1, grey(0));
 		o.fillStyle = lg;
 		o.fillRect(0, sy - 5, w, 10);
+		o.globalCompositeOperation = 'source-over';
+
+		return eye ? TEAR_SOURCES.map(([x, y]) => [x0 + x * k, y0 + y * k]) : [];
 	}
 
 	function draw(t: number) {
-		scene(t);
+		const sources = scene(t);
 		const px = ox.getImageData(0, 0, cols, rows).data;
+		// The tears: streams of digits running from the lower lid, cell by cell,
+		// a white digit at each head and a red trail behind it.
+		const tB = new Int8Array(cols * rows).fill(-1), tC: string[] = [];
+		sources.forEach(([sx, sy], s) => {
+			const c0 = Math.round((sx / 100) * cols), r0 = Math.round((sy / VH) * rows), span = rows - r0;
+			for (let k = 0; k < 10; k++) {
+				const id = s * 31 + k, hs = hash(id, 1);
+				const speed = 7 + hash(id, 2) * 9, len = 5 + Math.floor(hash(id, 3) * 9);
+				const drift = (hash(id, 4) - 0.5) * 0.25, cj = Math.round((hs - 0.5) * 3);
+				const head = r0 + Math.floor((t * speed + hs * span) % (span + len));
+				for (let r = head - len; r <= head; r++) {
+					if (r < r0 || r >= rows) continue;
+					const c = c0 + cj + Math.round(drift * (r - r0));
+					if (c < 0 || c >= cols) continue;
+					const i = r * cols + c;
+					tB[i] = r === head ? 6 : 1 - (head - r) / len > 0.5 ? 3 : 2;
+					tC[i] = DIGITS[Math.floor(hash(i, Math.floor(t * 14)) * 10)];
+				}
+			}
+		});
 		const prog = t / 2.6, fr = Math.floor(t * 10);
 		// Now and then a band of rows slips sideways.
 		const gl = t % 4.7 < 0.2, gk = Math.floor(t / 4.7);
 		const g0 = Math.floor(hash(gk, 5) * rows), gh = 2 + Math.floor(hash(gk, 6) * 5);
 		const go = Math.round((hash(fr, 8) - 0.5) * 14);
-		const B: (number | string)[][] = [[], [], [], [], [], []];
+		const B: (number | string)[][] = [[], [], [], [], [], [], []];
 		for (let y = 0; y < rows; y++) {
 			const shift = gl && y >= g0 && y < g0 + gh ? go : 0;
 			for (let x = 0; x < cols; x++) {
@@ -372,6 +333,10 @@ export function startAscii(canvas: HTMLCanvasElement, still = false): () => void
 					if (sd < rv + 0.12 && prog < 1.4) B[1].push(x, y, DENSE[Math.floor(hash(i, fr) * DENSE.length)]);
 					continue;
 				}
+				if (tB[i] >= 0) {
+					B[tB[i]].push(x, y, tC[i]);
+					continue;
+				}
 				const cell = glyphFor(v, sd, hash(i, Math.floor(t * 1.6 + sd * 9)));
 				if (cell) B[cell.bucket].push(x, y, cell.half ? 'h' : cell.char);
 			}
@@ -380,7 +345,7 @@ export function startAscii(canvas: HTMLCanvasElement, still = false): () => void
 		const W = cw * dpr, H = ch * dpr, dy = (ch - fs) * 0.5 * dpr;
 		B.forEach((a, k) => {
 			gx.fillStyle = BUCKETS[k];
-			if (k < 4) for (let j = 0; j < a.length; j += 3) gx.fillText(a[j + 2] as string, (a[j] as number) * W, (a[j + 1] as number) * H + dy);
+			if (k < 4 || k === 6) for (let j = 0; j < a.length; j += 3) gx.fillText(a[j + 2] as string, (a[j] as number) * W, (a[j + 1] as number) * H + dy);
 			else
 				for (let j = 0; j < a.length; j += 3)
 					gx.fillRect((a[j] as number) * W + dpr * 0.6, (a[j + 1] as number) * H + dpr, W - dpr * 1.2, (a[j + 2] === 'h' ? H / 2 : H) - dpr * 2);
@@ -424,7 +389,7 @@ export function startAscii(canvas: HTMLCanvasElement, still = false): () => void
 		}
 		if (start < 0) start = now;
 		if (still) {
-			draw(9); // a finished frame: decoded, eyes open
+			draw(9); // a finished frame, fully decoded
 			return;
 		}
 		raf = requestAnimationFrame(frame);
@@ -449,6 +414,13 @@ export function startAscii(canvas: HTMLCanvasElement, still = false): () => void
 		mouse.y = (e.clientY - r.top) / r.height;
 	};
 	if (!still) addEventListener('pointermove', onMove);
+	const im = new Image();
+	im.onload = () => {
+		if (stopped) return;
+		eye = prepareEye(im);
+		if (still) redo(); // the still frame was drawn without the eye
+	};
+	im.src = eyeUrl;
 	raf = requestAnimationFrame(frame);
 
 	return () => {
