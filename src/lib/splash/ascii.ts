@@ -1,13 +1,11 @@
-// The signed-out splash: a live ASCII picture of a giant eye hanging over a
-// night city like a moon, crying streams of digits down onto the streets. The
-// iris follows the pointer. (#192 made the renderer; #194 swapped in the eye.)
+// The signed-out splash: a live ASCII picture of a dark red moon over a night
+// city, bleeding: drips hang from its rim and the blood runs on as streams of
+// digits down onto the streets. (#192 made the renderer; #196 the moon.)
 //
 // How it works: each frame draws a greyscale scene onto a tiny offscreen canvas
 // with one pixel per character cell, reads that back as brightness, and turns
 // each cell into a dot, a symbol, a letter or a solid block. A blurred copy is
 // added on top for the bloom. Nothing here knows about Svelte.
-
-import eyeUrl from './eye.webp';
 
 const DENSE = 'ABDEGHKMNRSWXZ08$%&#@';
 const THIN = 'cvxrzjtfil17?<>';
@@ -26,7 +24,7 @@ export type Glyph = { bucket: number; char: string; half?: boolean } | null;
 
 /**
  * The tonal ramp: dim dots in the shadows, then symbols, thin letters, dense
- * letters, red blocks, and white only in the hottest spots (the eyes).
+ * letters, red blocks, and white only in the hottest spots.
  * `v` is brightness 0–1, `seed` the cell's own random number, `flip` a value
  * that changes a few times a second so the letters shimmer.
  */
@@ -48,36 +46,24 @@ function rgb(css: string, fallback: [number, number, number]): [number, number, 
 	return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-/**
- * The eye picture, prepared once: shrunk to 110 × 110 with a slight blur so its
- * own texture melts into light and dark, then levels stretched and pushed dark.
- */
-function prepareEye(im: HTMLImageElement): HTMLCanvasElement {
-	const c = document.createElement('canvas');
-	c.width = c.height = 110;
-	const x = c.getContext('2d', { willReadFrequently: true })!;
-	x.imageSmoothingQuality = 'high';
-	x.filter = 'blur(1px)';
-	x.drawImage(im, 0, 0, 110, 110);
-	x.filter = 'none';
-	const d = x.getImageData(0, 0, 110, 110), a = d.data, n = 110 * 110;
-	const L = new Float32Array(n);
-	for (let i = 0; i < n; i++) L[i] = a[i * 4];
-	const sorted = Float32Array.from(L).sort();
-	const lo = sorted[Math.floor(n * 0.02)], hi = sorted[Math.floor(n * 0.985)];
-	for (let i = 0; i < n; i++) {
-		const v = Math.pow(Math.max(0, Math.min(1, (L[i] - lo) / (hi - lo || 1))), 1.15) * 0.85 * 255;
-		a[i * 4] = a[i * 4 + 1] = a[i * 4 + 2] = v;
-		a[i * 4 + 3] = 255;
-	}
-	x.putImageData(d, 0, 0);
-	return c;
+/** A soft round spot of light (v 255) or shade (v 0). */
+function blob(o: CanvasRenderingContext2D, x: number, y: number, r: number, v: number, a: number) {
+	const q = o.createRadialGradient(x, y, 0, x, y, r);
+	q.addColorStop(0, `rgba(${v},${v},${v},${a})`);
+	q.addColorStop(1, `rgba(${v},${v},${v},0)`);
+	o.fillStyle = q;
+	o.fillRect(x - r, y - r, r * 2, r * 2);
 }
 
-/** Where the digit tears start, along the lower lid, in the eye picture's 400 × 400 space. */
-const TEAR_SOURCES = [[120, 250], [146, 258], [170, 262], [194, 264], [218, 262], [242, 256], [262, 248]];
+/** The drips hanging from the moon's lower rim: angle offset from straight down, and length in radii. */
+const DRIPS = [[-0.62, 0.9], [-0.38, 1], [-0.12, 1.25], [0.1, 1.05], [0.34, 1.15], [0.58, 0.85]];
 
-type Building = { x: number; w: number; top: number; shade: number; layer: number; i: number; spire?: boolean };
+/**
+ * One building. Layer 0 is the far row, 1 the middle, 2 the near row.
+ * roof: 0 flat, 1 spire with a blinking light, 2 stepped, 3 slanted, 4 dome, 5 antennas and a water tank.
+ * win: 0 scattered, 1 lit floors in bands, 2 vertical strips, 3 a sparse grid of big panes.
+ */
+type Building = { x: number; w: number; top: number; shade: number; layer: number; i: number; roof: number; win: number; sign: boolean };
 
 /**
  * Start the animation on `canvas`. Returns a function that stops it.
@@ -92,9 +78,6 @@ export function startAscii(canvas: HTMLCanvasElement, still = false): () => void
 	// The hottest spots are white with a touch of red, as light blooms.
 	const hot = `rgb(${Math.round(wr * 0.9 + rr * 0.1)},${Math.round(wg * 0.9 + rg * 0.1)},${Math.round(wb * 0.9 + rb * 0.1)})`;
 	const BUCKETS = [red(0.32), red(0.48), red(0.66), red(0.92), red(1), hot, hot];
-	const mouse = { x: 0.5, y: 0.35 };
-	const gaze = { x: 0, y: 0 };
-	let eye: HTMLCanvasElement | null = null;
 
 	let ctx: CanvasRenderingContext2D, g: HTMLCanvasElement, gx: CanvasRenderingContext2D;
 	let b: HTMLCanvasElement, bx: CanvasRenderingContext2D, dots: HTMLCanvasElement;
@@ -148,71 +131,95 @@ export function startAscii(canvas: HTMLCanvasElement, still = false): () => void
 		for (let i = 0; i < seed.length; i++) seed[i] = hash(i, 7);
 		VH = (100 * r.height) / r.width;
 		blds = [];
-		for (const [layer, lo, span, shade] of [[0, 0.64, 0.16, 78], [1, 0.78, 0.12, 50]]) {
+		// Three depths of skyline; each building gets its own width, roof and windows.
+		for (const [layer, lo, span, shade, minW, maxW] of [
+			[0, 0.56, 0.2, 62, 4, 11],
+			[1, 0.68, 0.14, 96, 3, 9],
+			[2, 0.82, 0.1, 50, 2, 7]
+		]) {
 			let x = -3, i = 0;
 			while (x < 103) {
-				const w = 3 + hash(i, layer + 11) * 7;
-				blds.push({ x, w, top: VH * (lo + hash(i, layer + 21) * span), shade, layer, i });
-				x += w + hash(i, layer + 31) * 1.4;
+				const w = minW + hash(i, layer + 11) * (maxW - minW);
+				const tall = hash(i, layer + 41) > 0.9;
+				blds.push({
+					x, w, layer, i,
+					top: VH * (tall ? lo - 0.16 : lo + hash(i, layer + 21) * span),
+					shade: shade + Math.floor(hash(i, layer + 51) * 14),
+					roof: Math.floor(hash(i, layer + 61) * 6),
+					win: Math.floor(hash(i, layer + 71) * 4),
+					sign: hash(i, layer + 81) > 0.86
+				});
+				x += w + (layer === 2 ? hash(i, layer + 31) * 2.2 : hash(i, layer + 31) * 0.8);
 				i++;
 			}
 		}
-		// tall towers either side of the eye
-		blds.push({ x: 3, w: 6, top: VH * 0.2, shade: 82, layer: 1, i: 90, spire: true });
-		blds.push({ x: 13, w: 4, top: VH * 0.48, shade: 70, layer: 0, i: 92 });
-		blds.push({ x: 90, w: 7, top: VH * 0.24, shade: 82, layer: 1, i: 91, spire: true });
-		blds.push({ x: 83, w: 5, top: VH * 0.52, shade: 70, layer: 0, i: 93 });
+		// tall towers framing the edges
+		blds.push({ x: 3, w: 6, top: VH * 0.2, shade: 82, layer: 1, i: 90, roof: 1, win: 0, sign: false });
+		blds.push({ x: 13, w: 4, top: VH * 0.48, shade: 70, layer: 0, i: 92, roof: 3, win: 2, sign: false });
+		blds.push({ x: 90, w: 7, top: VH * 0.24, shade: 82, layer: 1, i: 91, roof: 1, win: 1, sign: false });
+		blds.push({ x: 83, w: 5, top: VH * 0.52, shade: 70, layer: 0, i: 93, roof: 4, win: 3, sign: false });
 		blds.sort((p, q) => p.layer - q.layer);
 		return true;
 	}
 
 	function building(o: CanvasRenderingContext2D, bd: Building, t: number, front: boolean) {
+		const { x, w, top } = bd, mid = x + w / 2;
 		o.fillStyle = grey(bd.shade);
-		o.fillRect(bd.x, bd.top, bd.w, VH - bd.top + 1);
-		if (bd.spire) {
-			o.fillRect(bd.x + bd.w / 2 - 0.15, bd.top - VH * 0.08, 0.3, VH * 0.08);
+		o.fillRect(x, top, w, VH - top + 1);
+		o.beginPath();
+		if (bd.roof === 1) {
+			o.fillRect(mid - 0.15, top - VH * 0.08, 0.3, VH * 0.08);
 			if (Math.sin(t * 3 + bd.i) > 0.3) {
 				o.fillStyle = grey(255);
-				o.fillRect(bd.x + bd.w / 2 - 0.5, bd.top - VH * 0.08 - 0.5, 1, 1);
+				o.fillRect(mid - 0.5, top - VH * 0.08 - 0.5, 1, 1);
+				o.fillStyle = grey(bd.shade);
 			}
+		} else if (bd.roof === 2) {
+			o.fillRect(x + w * 0.2, top - 2.2, w * 0.6, 2.2);
+			o.fillRect(x + w * 0.35, top - 4, w * 0.3, 1.8);
+		} else if (bd.roof === 3) {
+			o.moveTo(x, top);
+			o.lineTo(x + w, top);
+			o.lineTo(x + w, top - w * 0.45);
+			o.closePath();
+			o.fill();
+		} else if (bd.roof === 4) {
+			o.arc(mid, top, w * 0.32, Math.PI, 0);
+			o.fill();
+		} else if (bd.roof === 5) {
+			o.fillRect(x + w * 0.25, top - 3.5, 0.25, 3.5);
+			o.fillRect(x + w * 0.7, top - 2.2, 0.25, 2.2);
+			o.fillRect(x + w * 0.45, top - 1.6, 1.6, 1.6);
 		}
+		const lit = front ? 255 : 215;
+		const step = bd.win === 3 ? 2.6 : 1.7;
 		let row = 0;
-		for (let wy = bd.top + 1; wy < VH; wy += 1.7, row++) {
+		for (let wy = top + 1; wy < VH; wy += step, row++) {
+			if (bd.win === 1) {
+				if (hash(bd.i * 13 + bd.layer * 500, row) > 0.62) {
+					o.fillStyle = grey(lit * 0.85);
+					o.fillRect(x + 0.5, wy, w - 1, 0.8);
+				}
+				continue;
+			}
 			let col = 0;
-			for (let wx = bd.x + 0.7; wx < bd.x + bd.w - 0.7; wx += 1.4, col++) {
+			const gap = bd.win === 2 ? 2.2 : bd.win === 3 ? 2 : 1.4;
+			for (let wx = x + 0.6; wx < x + w - 0.6; wx += gap, col++) {
 				const h = hash(bd.i * 97 + col + bd.layer * 5000, row);
-				let lit = h > 0.6;
-				if (h > 0.955) lit = Math.floor(t * 1.3 + h * 40) % 3 !== 0; // a few flicker
-				if (lit) {
-					o.fillStyle = grey(front ? 255 : 215);
-					o.fillRect(wx, wy, 0.85, 1);
+				let on = bd.win === 2 ? h > 0.3 : bd.win === 3 ? h > 0.75 : h > 0.6;
+				if (h > 0.955) on = Math.floor(t * 1.3 + h * 40) % 3 !== 0; // a few flicker
+				if (on) {
+					o.fillStyle = grey(lit);
+					o.fillRect(wx, wy, bd.win === 2 ? 0.5 : bd.win === 3 ? 1.2 : 0.85, bd.win === 3 ? 1.4 : 1);
 				}
 			}
 		}
-	}
-
-	/**
-	 * The eye: the picture, then the inside of the eye drawn again shifted toward
-	 * the pointer, clipped to the lids. Inside the lids the picture is near-black,
-	 * so what reads as the iris (its highlight and glint) is what moves.
-	 */
-	function drawEye(o: CanvasRenderingContext2D, img: HTMLCanvasElement, t: number) {
-		gaze.x += (Math.max(-1, Math.min(1, (mouse.x - 0.5) * 2.2)) - gaze.x) * 0.08;
-		gaze.y += (Math.max(-1, Math.min(1, (mouse.y - 0.35) * 2.2)) - gaze.y) * 0.08;
-		const tremble = Math.sin(t * 5.3) * 1.2 + Math.sin(t * 8.1) * 0.6;
-		const cx = 200, cy = 172, dx = gaze.x * 26 + tremble, dy = gaze.y * 14;
-		o.drawImage(img, 0, 0, 400, 400);
-		o.save();
-		o.beginPath();
-		o.ellipse(cx, cy, 106, 68, 0, 0, 7);
-		o.clip();
-		o.fillStyle = '#000';
-		o.fillRect(0, 0, 400, 400);
-		o.beginPath();
-		o.ellipse(cx + dx, cy + dy, 96, 62, 0, 0, 7);
-		o.clip();
-		o.drawImage(img, dx, dy, 400, 400);
-		o.restore();
+		// a neon sign on the side, flickering now and then
+		if (bd.sign && w > 3 && Math.sin(t * 7 + bd.i * 3) > -0.85) {
+			const sy = top + 3 + hash(bd.i, 7) * Math.max(1, (VH - top) * 0.3);
+			o.fillStyle = grey(235);
+			o.fillRect(x + w - 0.3, sy, 1.1, 5);
+		}
 	}
 
 	/** Draws the scene; returns where the digit tears start, in drawing units. */
@@ -225,47 +232,92 @@ export function startAscii(canvas: HTMLCanvasElement, still = false): () => void
 		o.fillRect(0, 0, cols, rows);
 		// Drawing units are square: 100 across, VH down.
 		o.setTransform(cols / w, 0, 0, rows / h, 0, 0);
-		// A big square panel in the sky. The eye sits 43% across its picture, so on
-		// a phone the panel shifts right to centre the eye itself.
+		// On a laptop the moon hangs low over the city, right of the copy; on a phone, at the top.
 		const wide = h < 80;
-		const S = wide ? h * 0.9 : 94;
-		const cx = wide ? 62 : 50 + S * 0.09, cy = wide ? h * 0.42 : S * 0.5 + 4;
-		const x0 = cx - S / 2, y0 = cy - S / 2, k = S / 400;
+		const R = wide ? h * 0.22 : 30, cx = wide ? 66 : 50, cy = wide ? h * 0.33 : R + 10;
 		const glitch = t % 4.7 < 0.2;
 
 		o.globalCompositeOperation = 'lighter';
-		let lg: CanvasGradient = o.createRadialGradient(cx, cy, S * 0.4, cx, cy, S);
-		lg.addColorStop(0, grey(40));
-		lg.addColorStop(1, grey(0));
-		o.fillStyle = lg;
+		let g2: CanvasGradient = o.createRadialGradient(cx, cy, R * 0.9, cx, cy, R * 2.6);
+		g2.addColorStop(0, grey(30));
+		g2.addColorStop(1, grey(0));
+		o.fillStyle = g2;
 		o.fillRect(0, 0, w, h);
-		lg = o.createLinearGradient(0, h * 0.5, 0, h);
-		lg.addColorStop(0, grey(0));
-		lg.addColorStop(1, grey(26));
-		o.fillStyle = lg;
+		g2 = o.createLinearGradient(0, h * 0.5, 0, h);
+		g2.addColorStop(0, grey(0));
+		g2.addColorStop(1, grey(26));
+		o.fillStyle = g2;
 		o.fillRect(0, h * 0.5, w, h * 0.5);
 		o.globalCompositeOperation = 'source-over';
 
+		for (const bd of blds) if (bd.layer === 0) building(o, bd, t, false); // the far row sits behind the moon
+
+		o.save();
+		o.globalAlpha = glitch ? 0.55 + 0.45 * hash(Math.floor(t * 30), 3) : 1;
+		// a faint glow inside the moon
+		o.globalCompositeOperation = 'lighter';
+		g2 = o.createRadialGradient(cx, cy, R * 0.2, cx, cy, R);
+		g2.addColorStop(0, grey(0));
+		g2.addColorStop(1, grey(34));
+		o.fillStyle = g2;
+		o.beginPath();
+		o.arc(cx, cy, R, 0, 7);
+		o.fill();
+		o.globalCompositeOperation = 'source-over';
+		// The lit crescent along the inside of the lower-left curve: the disc minus
+		// the same disc pushed up and right, bright at the rim, fading inward.
 		o.save();
 		o.beginPath();
-		o.rect(x0, y0, S, S);
-		o.clip();
-		o.translate(x0, y0);
-		o.scale(k, k);
-		o.globalAlpha = glitch ? 0.55 + 0.45 * hash(Math.floor(t * 30), 3) : 1;
-		if (eye) drawEye(o, eye, t);
-		o.globalAlpha = 1;
-		// soften the panel's top and side edges into the night
-		for (const [ax, ay, bx2, by] of [[0, 0, 0, 60], [0, 0, 40, 0], [400, 0, 360, 0]]) {
-			const q = o.createLinearGradient(ax, ay, bx2, by);
-			q.addColorStop(0, 'rgba(0,0,0,.85)');
-			q.addColorStop(1, 'rgba(0,0,0,0)');
-			o.fillStyle = q;
-			o.fillRect(0, 0, 400, 400);
-		}
+		o.arc(cx, cy, R * 0.98, 0, 7);
+		o.arc(cx + R * 0.3, cy - R * 0.3, R * 1.02, 0, 7, true);
+		o.clip('evenodd');
+		g2 = o.createLinearGradient(cx - R * 0.75, cy + R * 0.75, cx, cy);
+		g2.addColorStop(0, grey(222));
+		g2.addColorStop(0.35, grey(185));
+		g2.addColorStop(1, grey(120));
+		o.fillStyle = g2;
+		o.fillRect(cx - R, cy - R, R * 2, R * 2);
+		for (const [dx, dy, r] of [[-0.55, 0.45, 0.09], [-0.3, 0.68, 0.07], [-0.72, 0.1, 0.06], [0.05, 0.78, 0.06]])
+			blob(o, cx + dx * R, cy + dy * R, r * R, 255, 0.25 + 0.15 * Math.sin(t * 1.3 + dx * 9));
+		o.restore();
+		// The outline, three-quarters of the way round in dark red, the gap at the upper right.
+		const a1 = Math.PI * 1.5 + 0.04 * Math.sin(t * 0.5);
+		o.lineCap = 'round';
+		o.strokeStyle = grey(150);
+		o.lineWidth = R * 0.16;
+		o.beginPath();
+		o.arc(cx, cy, R, 0, a1);
+		o.stroke();
+		o.strokeStyle = grey(190);
+		o.lineWidth = R * 0.07;
+		o.beginPath();
+		o.arc(cx, cy, R, 0, a1);
+		o.stroke();
+		// The drips: each slowly swells, stretches and lets go.
+		const sources: number[][] = [];
+		DRIPS.forEach(([a, len], i) => {
+			const ang = Math.PI / 2 + a * 1.05;
+			const rx = cx + Math.cos(ang) * R, ry = cy + Math.sin(ang) * R;
+			const cyc = 9 + i * 1.7, p = ((t + i * 2.3) % cyc) / cyc;
+			const L = R * len * (0.25 + 0.75 * Math.min(1, p * 1.4));
+			const wd = R * (0.06 + 0.02 * Math.sin(i * 2.1));
+			o.fillStyle = grey(168);
+			o.beginPath();
+			o.moveTo(rx - wd, ry - wd);
+			o.quadraticCurveTo(rx - wd * 0.5, ry + L * 0.6, rx - wd * 0.35, ry + L);
+			o.lineTo(rx + wd * 0.35, ry + L);
+			o.quadraticCurveTo(rx + wd * 0.5, ry + L * 0.6, rx + wd, ry - wd);
+			o.fill();
+			const br = wd * (0.8 + 0.4 * Math.min(1, p * 1.6));
+			o.fillStyle = grey(190);
+			o.beginPath();
+			o.ellipse(rx, ry + L, br, br * 1.25, 0, 0, 7);
+			o.fill();
+			sources.push([rx, ry + L + br]);
+		});
 		o.restore();
 
-		for (const bd of blds) building(o, bd, t, bd.layer === 1);
+		for (const bd of blds) if (bd.layer > 0) building(o, bd, t, bd.layer === 2);
 
 		// rain and a slow scan beam
 		o.globalCompositeOperation = 'lighter';
@@ -281,15 +333,14 @@ export function startAscii(canvas: HTMLCanvasElement, still = false): () => void
 		}
 		o.stroke();
 		const sy = (((t * 0.12) % 1.4) - 0.2) * h;
-		lg = o.createLinearGradient(0, sy - 5, 0, sy + 5);
-		lg.addColorStop(0, grey(0));
-		lg.addColorStop(0.5, grey(40));
-		lg.addColorStop(1, grey(0));
-		o.fillStyle = lg;
+		g2 = o.createLinearGradient(0, sy - 5, 0, sy + 5);
+		g2.addColorStop(0, grey(0));
+		g2.addColorStop(0.5, grey(40));
+		g2.addColorStop(1, grey(0));
+		o.fillStyle = g2;
 		o.fillRect(0, sy - 5, w, 10);
 		o.globalCompositeOperation = 'source-over';
-
-		return eye ? TEAR_SOURCES.map(([x, y]) => [x0 + x * k, y0 + y * k]) : [];
+		return sources;
 	}
 
 	function draw(t: number) {
@@ -408,25 +459,11 @@ export function startAscii(canvas: HTMLCanvasElement, still = false): () => void
 	const ro = new ResizeObserver(redo);
 	ro.observe(canvas);
 	void document.fonts?.ready.then(() => !stopped && redo());
-	const onMove = (e: PointerEvent) => {
-		const r = canvas.getBoundingClientRect();
-		mouse.x = (e.clientX - r.left) / r.width;
-		mouse.y = (e.clientY - r.top) / r.height;
-	};
-	if (!still) addEventListener('pointermove', onMove);
-	const im = new Image();
-	im.onload = () => {
-		if (stopped) return;
-		eye = prepareEye(im);
-		if (still) redo(); // the still frame was drawn without the eye
-	};
-	im.src = eyeUrl;
 	raf = requestAnimationFrame(frame);
 
 	return () => {
 		stopped = true;
 		cancelAnimationFrame(raf);
 		ro.disconnect();
-		removeEventListener('pointermove', onMove);
 	};
 }
