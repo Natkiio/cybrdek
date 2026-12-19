@@ -67,7 +67,10 @@
 
 <h1 class="sr-only">Home</h1>
 
-{#if gm.ready && !gm.email}
+{#if !gm.session}
+	<!-- Not known yet whether anyone is signed in (a local read, a few ms):
+	     draw nothing rather than flash the wrong view (#202). -->
+{:else if !gm.email}
 	<!-- Signed out: the splash is the whole page (#192, #198). -->
 	<AsciiSplash />
 {:else}

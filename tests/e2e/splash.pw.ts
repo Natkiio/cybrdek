@@ -95,3 +95,24 @@ test('signed in, there is no splash', async ({ page, context }) => {
 	await expect(page.getByRole('region', SPLASH)).toHaveCount(0);
 	await expect(page.getByRole('link', { name: 'Homebrew Content Policy' })).toBeVisible(); // back in the footer
 });
+
+test('phone reload never flashes the dashboard under the splash', async ({ page, context }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await context.route(/supabase\.co/, (route) => route.abort());
+	// Watch the DOM from the very first byte: any dashboard element counts, even for one frame.
+	await page.addInitScript(() => {
+		const w = window as unknown as { __flash: string[] };
+		w.__flash = [];
+		const look = () => {
+			if (document.querySelector('.dashboard')) w.__flash.push(`dashboard @${Math.round(performance.now())}ms`);
+		};
+		new MutationObserver(look).observe(document, { childList: true, subtree: true });
+		document.addEventListener('DOMContentLoaded', look);
+	});
+	for (let load = 0; load < 3; load++) {
+		if (load) await page.reload();
+		else await page.goto('/');
+		await expect(page.getByRole('region', SPLASH)).toBeVisible();
+		expect(await page.evaluate(() => (window as unknown as { __flash: string[] }).__flash)).toEqual([]);
+	}
+});
