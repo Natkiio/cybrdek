@@ -12,6 +12,9 @@
 <label
 	><input type="checkbox" bind:checked={floor.revealed} /> Reveal this floor to members when saved</label
 >
+<label><input type="checkbox" checked={floor.exitLocked ?? false} onchange={(e) => floor.exitLocked = e.currentTarget.checked} />
+	Block deeper exits until the GM clears the obstacle
+</label>
 <label>Floor GM notes <textarea maxlength="4000" bind:value={floor.gmNotes}></textarea></label>
 {#each floor.entries as entry, i (entry.id)}
 	<fieldset class="entry">

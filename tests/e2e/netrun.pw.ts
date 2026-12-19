@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { signedIn } from './signed-in.ts';
 import { openFold } from './sheet.ts';
 
 // Being in the NET (#100, part 4): jack in and out, the floor you're on, saved
@@ -272,3 +273,76 @@ test('NET Actions run out, END TURN refills them, and Jack Out climbs back to th
 	await page.getByRole('button', { name: 'END TURN' }).click();
 	await expect(page.getByRole('button', { name: 'JACK IN' })).toBeEnabled();
 });
+
+for (const width of [390, 1280]) {
+	test(`runner takes an open fork and cannot jump to its sibling at ${width}px`, async ({ page }) => {
+		await page.setViewportSize({ width, height: 900 });
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		await signedIn(page.context(), PLAYER);
+		const graph = {
+			id: 'fork', revision: 1, name: 'Fork', entranceId: 'entry', lockedExits: ['left'],
+			floors: [['entry', 'Entry'], ['left', 'Left'], ['right', 'Right'], ['end', 'End']]
+				.map(([id, label]) => ({ id, label, entries: [] })),
+			connections: [{ from: 'entry', to: 'left' }, { from: 'entry', to: 'right' }, { from: 'left', to: 'end' }]
+		};
+		let rejectRight = false;
+		let rejected = 0;
+		const accepted = { eb: 0, floorId: '' };
+		let stored: Record<string, unknown> | null = null;
+		await page.context().route(/supabase\.co/, (route) => {
+			const req = route.request();
+			const path = new URL(req.url()).pathname;
+			let body: unknown = [];
+			if (path.endsWith('/campaign_net_architectures')) body = { canManage: false, architectures: [graph] };
+			else if (path.endsWith('/save_character')) {
+				const save = req.postDataJSON();
+				const extra = save.character_data.extra;
+				if (rejectRight && extra.netRun?.floorId === 'right') {
+					rejected++;
+					return route.fulfill({ status: 400, json: { code: '23514', message: 'That floor is not reachable.' } });
+				}
+				accepted.eb = extra.eb ?? 0;
+				accepted.floorId = extra.netRun?.floorId ?? '';
+				stored = { id: save.character_id, data: save.character_data, updated_at: save.saved_at, deleted_at: null };
+				body = save.saved_at;
+			} else if (path.endsWith('/my_characters')) body = stored ? [stored] : [];
+			else if (path.includes('/rpc/')) body = false;
+			return route.fulfill({ json: body });
+		});
+		await seed(page);
+		await openFold(page, 'IN THE NET');
+		await page.locator('label.arch select').selectOption({ label: 'Fork' });
+		await page.getByRole('button', { name: 'JACK IN', exact: true }).click();
+		const stairs = page.getByRole('list', { name: 'Floors' });
+		const floor = (label: string) => stairs.getByRole('button', { name: new RegExp(label + ' Nothing here$') });
+		await expect(floor('Left')).toBeEnabled();
+		await expect(floor('Right')).toBeEnabled();
+		await expect(floor('End')).toBeDisabled();
+		if (width === 390) {
+			rejectRight = true;
+			await floor('Right').click();
+			await expect(page.getByText('The move was not confirmed.', { exact: false })).toBeVisible();
+			await expect(floor('Entry')).toHaveAttribute('aria-current', 'step');
+			await openFold(page, 'MONEY & RENT');
+			await page.getByLabel('Amount of eb').fill('25');
+			await page.getByRole('button', { name: 'GAIN', exact: true }).click();
+			await expect.poll(() => ({ ...accepted })).toEqual({ eb: 25, floorId: 'entry' });
+			expect(rejected).toBe(1);
+			rejectRight = false;
+			await openFold(page, 'IN THE NET');
+		}
+		await floor('Left').click();
+		await expect(floor('Entry')).toBeEnabled();
+		await expect(floor('Left')).toHaveAttribute('aria-current', 'step');
+		await expect(floor('Right')).toBeDisabled();
+		await expect(floor('End')).toBeDisabled();
+		await expect(page.getByText('Deeper exits are blocked', { exact: false })).toBeVisible();
+		await floor('Entry').click();
+		await floor('Right').click();
+		await expect(floor('Entry')).toBeEnabled();
+		await expect(floor('Right')).toHaveAttribute('aria-current', 'step');
+		await page.getByRole('button', { name: 'JACK OUT', exact: true }).click();
+		await expect(stairs).toHaveCount(0);
+		expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+	});
+}

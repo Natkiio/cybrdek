@@ -90,7 +90,7 @@
 				{/each}
 			</div>
 		</div>
-		<BranchGraphEditor {draft} />
+		<BranchGraphEditor bind:draft />
 		<div class="actions">
 			<button
 				type="button"

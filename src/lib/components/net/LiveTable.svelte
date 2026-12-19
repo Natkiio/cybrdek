@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { staircaseRows } from '#lib/net/staircase.ts';
   import { readArchitectures } from '#lib/net/api.ts';
   import { endLiveRun, readLiveRun, startLiveRun, watchLiveRun, type LiveRun } from '#lib/net/live.ts';
   import { listParty, type PartyMember } from '#lib/campaigns/party.ts';
@@ -83,11 +84,21 @@
     {:else}
       <p class="status" role="status">{run.runnerName} · {run.jackedIn ? (run.positionLabel ?? 'Position unrevealed') : 'Waiting to Jack In'} · {run.spent} NET Actions spent this Turn</p>
       <h3>{run.architectureName}</h3>
-      <ol class="path" aria-label="Revealed NET path">
-        {#each run.floors as floor, i (floor.id)}
-          <li class:here={run.floorId === floor.id}>
-            <div class="floor"><span>FLOOR {String(i + 1).padStart(2, '0')}</span><strong>{floor.label}</strong>{#if run.floorId === floor.id}<b>CURRENT</b>{/if}</div>
-            {#if floor.entries.length}<ul>{#each floor.entries as entry (entry.id)}<li><strong>{entry.name}</strong>{#if entry.playerText}<p>{entry.playerText}</p>{/if}</li>{/each}</ul>{/if}
+      {@const arrival = run.floors.find(floor => floor.id === run?.arrivalFrom)}
+      {#if arrival}<p class="dim">Arrived via {arrival.label}</p>{/if}
+      <ol class="path" class:branch={!!run.connections} aria-label="Revealed NET path">
+        {#each (run.connections ? staircaseRows(run.floors, run.connections) : run.floors.map(floor => [floor])) as row, depth (depth)}
+          <li class="level" style:--depth={Math.min(depth, 4)}>
+            {#each row as floor (floor.id)}
+              <article class:here={run.floorId === floor.id}>
+                <div class="floor"><span>FLOOR {String(depth + 1).padStart(2, '0')}</span><strong>{floor.label}</strong>{#if run.floorId === floor.id}<b>CURRENT</b>{/if}</div>
+                {#if run.connections}
+                  {@const exits = run.connections.flatMap(edge => edge.from === floor.id ? run?.floors.find(f => f.id === edge.to)?.label ?? [] : [])}
+                  {#if exits.length}<p class="dim">{run.lockedExits?.includes(floor.id) ? 'Blocked exits' : 'Exits'} ? {exits.join(' / ')}</p>{/if}
+                {/if}
+                {#if floor.entries.length}<ul>{#each floor.entries as entry (entry.id)}<li><strong>{entry.name}</strong>{#if entry.playerText}<p>{entry.playerText}</p>{/if}</li>{/each}</ul>{/if}
+              </article>
+            {/each}
           </li>
         {/each}
       </ol>
@@ -123,8 +134,8 @@
   .error { color: var(--red-soft); }
   .status { padding: 0.6rem; border: 1px solid var(--bright-dim); color: var(--bright); }
   .path { list-style: none; padding: 0; display: grid; gap: 0.6rem; }
-  .path > li { border: 1px solid var(--frame-dim); border-left: 2px solid var(--red); padding: 0.7rem; }
-  .path > li.here { border-color: var(--bright); }
+  .path article { border: 1px solid var(--frame-dim); border-left: 2px solid var(--red); padding: 0.7rem; }
+  .path article.here { border-color: var(--bright); }
   .floor strong { color: var(--value); }
   .floor b { color: var(--bright); font-size: 0.75rem; }
   .path ul { margin: 0.6rem 0 0; padding-left: 1.4rem; }
@@ -134,5 +145,8 @@
   label { display: grid; gap: 0.3rem; margin: 0.7rem 0; max-width: 24rem; }
   select { width: 100%; }
   button, select, a { min-height: 44px; }
-  @media (min-width: 900px) { .path { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (min-width: 900px) { .path:not(.branch) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .level { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 0.5rem; margin-inline-start: calc(var(--depth) * min(2vw, 1rem)); }
+  .path:not(.branch) .level { margin-inline-start: 0; }
+  .path article { min-width: 0; overflow-wrap: anywhere; }
 </style>
