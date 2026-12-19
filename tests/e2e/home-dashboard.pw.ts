@@ -1,10 +1,9 @@
 import { test, expect, type Page } from '@playwright/test';
 import { signedIn } from './signed-in.ts';
 
-// The boot sequence and the home dashboard (#101). The dashboard is signed-in
+// The home dashboard (#101). The dashboard is signed-in
 // Home (signed out shows only the splash, #198), so a fake player is signed in
 // and the cloud answers empty: the rest works from the device.
-const FORCE = 'cybrdek:force-boot';
 
 async function seed(page: Page, character: Record<string, unknown>) {
 	await page.goto('/characters');
@@ -40,42 +39,6 @@ test.beforeEach(async ({ context }) => {
 	await signedIn(context);
 });
 
-test('opening the app plays the boot sequence, then lands on the page', async ({ page }) => {
-	await page.addInitScript((key) => localStorage.setItem(key, '1'), FORCE);
-	await page.goto('/');
-	const skip = page.getByRole('button', { name: '[ TAP TO SKIP ]' });
-	await expect(skip).toBeVisible();
-	await expect(page.getByText('link campaign VOYAGE CITY')).toBeVisible();
-	await expect(skip).toHaveCount(0, { timeout: 6000 }); // about 3 s, then gone by itself
-	await expect(page.getByRole('heading', { name: 'Home' })).toBeAttached();
-});
-
-test('a tap or any key skips it, and moving between pages never replays it', async ({ page }) => {
-	await page.addInitScript((key) => localStorage.setItem(key, '1'), FORCE);
-	await page.goto('/');
-	await page.getByRole('button', { name: '[ TAP TO SKIP ]' }).click();
-	await expect(page.getByRole('button', { name: '[ TAP TO SKIP ]' })).toHaveCount(0);
-
-	await page.getByRole('link', { name: /DICE/ }).first().click();
-	await expect(page).toHaveURL(/\/dice$/);
-	await expect(page.getByRole('button', { name: '[ TAP TO SKIP ]' })).toHaveCount(0);
-
-	await page.reload(); // a fresh open plays it again
-	await expect(page.getByRole('button', { name: '[ TAP TO SKIP ]' })).toBeVisible();
-	await page.keyboard.press('Space');
-	await expect(page.getByRole('button', { name: '[ TAP TO SKIP ]' })).toHaveCount(0);
-});
-
-test('with reduced motion it never shows', async ({ browser }) => {
-	const context = await browser.newContext({ reducedMotion: 'reduce' });
-	const page = await context.newPage();
-	await page.addInitScript((key) => localStorage.setItem(key, '1'), FORCE);
-	await page.goto('/');
-	await expect(page.getByRole('heading', { name: 'Home' })).toBeAttached();
-	await expect(page.getByRole('button', { name: '[ TAP TO SKIP ]' })).toBeHidden();
-	await context.close();
-});
-
 test('home shows your character at a glance and links to the sheet', async ({ page }) => {
 	await seed(page, vex);
 	await page.goto('/');
@@ -106,31 +69,6 @@ test('the roll log shows only the last 5 rolls', async ({ page }) => {
 	await expect(log.locator('li')).toHaveCount(5);
 });
 
-
-test('reduced-motion CSS hides the server-rendered boot while hydration is delayed', async ({ browser, baseURL }) => {
-	const context = await browser.newContext({ baseURL, reducedMotion: 'reduce', serviceWorkers: 'block' });
-	let release!: () => void;
-	const gate = new Promise<void>((resolve) => (release = resolve));
-	await context.route(/\/_app\/immutable\/.*\.js(?:\?|$)/, async (route) => {
-		await gate;
-		await route.continue();
-	});
-	try {
-		const page = await context.newPage();
-		await page.addInitScript((key) => localStorage.setItem(key, '1'), FORCE);
-		const navigating = page.goto('/', { waitUntil: 'domcontentloaded' });
-		const boot = page.locator('.boot');
-		await expect(boot).toBeAttached();
-		await expect(boot).toHaveCSS('display', 'none');
-		await expect(boot).toBeHidden();
-		release();
-		await navigating;
-		await expect(boot).toHaveCount(0);
-	} finally {
-		release();
-		await context.close();
-	}
-});
 
 test('dashboard sheet links encode reserved characters in imported IDs', async ({ page }) => {
 	const id = 'runner?version=1#copy';

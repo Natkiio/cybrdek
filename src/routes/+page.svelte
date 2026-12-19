@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Home: the dashboard the boot sequence lands on (#101). Your character at a
+	// Home: the signed-in dashboard (#101). Your character at a
 	// glance, the latest rolls, and where to go next.
 	import { untrack } from 'svelte';
 	import { latestOnly } from '#lib/lore/latest.ts';

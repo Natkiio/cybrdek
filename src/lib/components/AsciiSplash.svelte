@@ -38,7 +38,7 @@
 			<span>&gt; LINK NIGHT CITY NET ....... OK</span>
 			<span>&gt; AWAITING OPERATOR<span class="cursor">_</span></span>
 		</div>
-		<h2 id="splash-title">Your Crew, Characters, and NPCs in one Place</h2>
+		<h2 id="splash-title">Your Crew, Characters, and Campaigns in one Place</h2>
 		<p>Make a character, start a campaign and run it as its GM, or join a friend's game with their invite link.</p>
 		<div class="ctas">
 			<a href="/account?new" class="primary">CREATE ACCOUNT</a>

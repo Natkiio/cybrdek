@@ -3,7 +3,7 @@ import { signedIn } from './signed-in.ts';
 
 // The signed-out splash (#192, #196): a live ASCII moon bleeding digits over a night city.
 
-const SPLASH = { name: /Characters, and NPCs in one Place/ };
+const SPLASH = { name: /Characters, and Campaigns in one Place/ };
 
 /** A cheap fingerprint of what the canvas shows right now. */
 async function fingerprint(page: Page): Promise<{ lit: number; sum: number }> {
@@ -45,6 +45,19 @@ test('signed out, Home opens on the splash and the picture keeps moving', async 
 	await expect(page.getByRole('heading', { name: 'NEXT UP' })).toHaveCount(0);
 	await expect(splash.getByRole('link', { name: 'Homebrew Content Policy' })).toBeVisible();
 	await expect(page.locator('footer')).toBeHidden();
+});
+
+test('every load starts the moon from the top: no boot screen, the intro decodes again', async ({ page, context }) => {
+	await context.route(/supabase\.co/, (route) => route.abort());
+	for (let load = 0; load < 2; load++) {
+		if (load) await page.reload();
+		else await page.goto('/');
+		await expect(page.getByRole('button', { name: /TAP TO SKIP/ })).toHaveCount(0);
+		// Early in the intro only the top rows have decoded; once it settles, far more is lit.
+		await expect.poll(async () => (await fingerprint(page)).lit, { timeout: 4000 }).toBeGreaterThan(0);
+		const early = (await fingerprint(page)).lit;
+		await expect.poll(async () => (await fingerprint(page)).lit, { timeout: 8000 }).toBeGreaterThan(early * 1.5);
+	}
 });
 
 test('with reduced motion it draws one still frame', async ({ browser }) => {
