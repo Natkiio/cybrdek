@@ -10,14 +10,15 @@ const runner = (id: string, name: string, role = 'solo') => ({ id, name, ruleset
 const session = (id: string) => ({ access_token: `token-${id}`, refresh_token: 'refresh', token_type: 'bearer', expires_at: Math.floor(Date.now() / 1000) + 3600,
 	user: { id, aud: 'authenticated', email: `${id}@example.com`, app_metadata: {}, user_metadata: {}, created_at: '' } });
 
-async function setup(page: Page, owner: string | null = null, isGm = false) {
+// Home's dashboard is for signed-in players (signed out shows only the splash, #198).
+async function setup(page: Page, owner: string | null = USER, isGm = false) {
 	const data = [runner('vex', 'Vex'), runner('rook?version=1#copy', 'Rook', 'tech')];
 	const cloud = data.map((data, i) => ({ id: data.id, user_id: owner, data, campaign_id: i ? null : GAME, updated_at: 1000 + i, deleted_at: null }));
 	const writes: string[] = [];
 	await page.context().route(/supabase\.co/, async route => {
 		const req = route.request(); const url = new URL(req.url()); const path = url.pathname;
 		const json = (value: unknown) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(value) });
-		if (req.method() !== 'GET' && !path.includes('/rpc/is_') && !path.includes('/rpc/my_characters')) writes.push(path);
+		if (req.method() !== 'GET' && !path.includes('/rpc/is_') && !path.includes('/rpc/my_characters') && !path.includes('/rpc/discord_enabled')) writes.push(path);
 		if (path.endsWith('/rpc/is_campaign_gm')) return json(isGm);
 		if (path.endsWith('/rpc/is_campaign_member')) return json(!!owner);
 		if (path.endsWith('/rpc/save_character')) {
@@ -69,11 +70,13 @@ for (const width of [390, 1280]) {
 		await expect(card).toContainText('Vex');
 		await expect(card.getByRole('link', { name: 'SHEET →', exact: true })).toHaveAttribute('href', '/characters/vex');
 		const log = page.locator('section.panel').filter({ hasText: 'ROLL LOG' });
-		await expect(log.locator('li.latest')).toContainText('Local d6');
+		await expect(log.locator('li.latest')).toContainText('Latest Handgun'); // signed in: the campaign's latest result first
 		await expect(log.getByRole('button', { name: 'CLEAR', exact: true })).not.toBeVisible();
 		const settings = log.getByText('ROLL LOG SETTINGS', { exact: true });
 		expect((await settings.boundingBox())!.y).toBeGreaterThan((await log.locator('li').first().boundingBox())!.y);
 		await settings.click();
+		await log.getByRole('button', { name: 'DEVICE', exact: true }).click();
+		await expect(log.locator('li.latest')).toContainText('Local d6');
 		await log.getByRole('button', { name: 'CLEAR', exact: true }).click();
 		await log.getByRole('button', { name: 'NO', exact: true }).click();
 		await expect(log.locator('li')).toHaveCount(1);
@@ -158,7 +161,8 @@ test('signed-out Home and roster do not retain the account runner or campaign su
 	await page.getByRole('button', { name: 'SIGN OUT', exact: true }).click();
 	await expect(page.getByRole('link', { name: 'SIGN IN', exact: true })).toBeVisible();
 	await page.goto('/');
-	await expect(page.getByRole('region', { name: 'Your character' })).toContainText('No character on this device yet.');
+	await expect(page.getByRole('region', { name: /Characters, and NPCs in one Place/ })).toBeVisible(); // the splash, and nothing of the account
+	await expect(page.getByRole('region', { name: 'Your character' })).toHaveCount(0);
 	await page.goto('/characters');
 	await expect(page.locator('article.character-row')).toHaveCount(0);
 });

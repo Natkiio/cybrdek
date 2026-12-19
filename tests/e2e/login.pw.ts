@@ -123,7 +123,7 @@ test('signed out, home opens on the splash; CREATE ACCOUNT opens the welcome pag
 	const fake = fresh();
 	await fakeSupabase(page, fake);
 	await page.goto('/');
-	const splash = page.getByRole('region', { name: /campaigns in one place/ });
+	const splash = page.getByRole('region', { name: /Characters, and NPCs in one Place/ });
 	await expect(splash).toBeVisible();
 	await splash.getByRole('link', { name: 'CREATE ACCOUNT' }).click();
 	await expect(page).toHaveURL(/\/account\?new$/);
@@ -138,7 +138,7 @@ test('signed out, home opens on the splash; CREATE ACCOUNT opens the welcome pag
 	await expect(page.getByText(/not in it/)).toBeVisible();
 	await page.goto('/');
 	await expect(page.getByRole('heading', { name: 'Home' })).toBeAttached();
-	await expect(page.getByRole('region', { name: /campaigns in one place/ })).toHaveCount(0);
+	await expect(page.getByRole('region', { name: /Characters, and NPCs in one Place/ })).toHaveCount(0);
 	expect(fake.accounts['new@example.com']).toBe('long-enough');
 });
 

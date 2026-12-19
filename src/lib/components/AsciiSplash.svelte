@@ -4,8 +4,21 @@
 	// The picture is drawn by a plain canvas renderer; this component only starts
 	// it, and the cleanup returned from the effect stops it when Home unmounts.
 	import { startAscii } from '#lib/splash/ascii.ts';
+	import HomebrewNotice from '#lib/components/HomebrewNotice.svelte';
 
 	let canvas = $state<HTMLCanvasElement>();
+	let section = $state<HTMLElement>();
+	/** The height that fills the window below the bar, measured; the CSS guess stands until then. */
+	let fill = $state<number>();
+
+	$effect(() => {
+		if (!section) return;
+		const el = section;
+		const measure = () => (fill = innerHeight - (el.getBoundingClientRect().top + scrollY));
+		measure();
+		addEventListener('resize', measure);
+		return () => removeEventListener('resize', measure);
+	});
 
 	$effect(() => {
 		if (!canvas) return;
@@ -14,7 +27,7 @@
 	});
 </script>
 
-<section class="splash" aria-labelledby="splash-title">
+<section class="splash" aria-labelledby="splash-title" bind:this={section} style:height={fill ? `${fill}px` : undefined}>
 	<div class="art" role="img" aria-label="Animated ASCII art: a dark red moon hangs over a night city, bleeding streams of digits onto the streets">
 		<canvas bind:this={canvas}></canvas>
 		<div class="scan"></div>
@@ -25,27 +38,47 @@
 			<span>&gt; LINK NIGHT CITY NET ....... OK</span>
 			<span>&gt; AWAITING OPERATOR<span class="cursor">_</span></span>
 		</div>
-		<h2 id="splash-title">Your Cyberpunk RED crew, sheets and campaigns in one place.</h2>
+		<h2 id="splash-title">Your Crew, Characters, and NPCs in one Place</h2>
 		<p>Make a character, start a campaign and run it as its GM, or join a friend's game with their invite link.</p>
 		<div class="ctas">
 			<a href="/account?new" class="primary">CREATE ACCOUNT</a>
 			<a href="/account">LOG IN</a>
 		</div>
 	</div>
+	<p class="notice"><HomebrewNotice /></p>
 </section>
 
 <style>
-	/* Full bleed: out of the page's reading width, from the bar to the fold. */
+	/* Full bleed and the whole page: out of the reading width, from the bar to the
+	   bottom of the screen, cancelling the page's own padding. The copy panel and
+	   the notice stack at the bottom on a phone. */
 	.splash {
 		position: relative;
+		display: flex;
+		flex-direction: column;
+		justify-content: flex-end;
 		width: 100vw;
-		margin: -1.25rem calc(50% - 50vw) 1.5rem;
+		margin: -1.25rem calc(50% - 50vw) -1rem;
 		height: calc(100svh - 3.5rem - 1px);
 		min-height: 34rem;
-		max-height: 60rem;
 		overflow: hidden;
 		background: var(--bg-0);
-		border-bottom: 1px solid var(--frame-dim);
+	}
+
+	.notice {
+		position: relative;
+		max-width: none;
+		margin: 0;
+		padding: 0.5rem clamp(0.75rem, 3vw, 4.5rem);
+		background: linear-gradient(transparent, var(--bg-0) 45%);
+		color: var(--muted);
+		font-size: 0.68rem;
+		line-height: 1.45;
+	}
+
+	.notice :global(a) {
+		color: var(--label);
+		text-decoration: underline;
 	}
 
 	:global(html:has(.splash)) {
@@ -71,10 +104,8 @@
 	}
 
 	.copy {
-		position: absolute;
-		left: 0.75rem;
-		right: 0.75rem;
-		bottom: 0.75rem;
+		position: relative;
+		margin: 0 0.75rem 0.25rem;
 		display: grid;
 		gap: 0.6rem;
 		justify-items: center;
@@ -145,6 +176,8 @@
 	/* Laptops: the panel on the left, the face on the right. */
 	@media (min-width: 760px) {
 		.copy {
+			position: absolute;
+			margin: 0;
 			left: clamp(1rem, 3vw, 4.5rem);
 			right: auto;
 			bottom: auto;
