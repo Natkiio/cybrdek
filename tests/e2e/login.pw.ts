@@ -1,4 +1,4 @@
-import { test, expect, type Page, type Route } from '@playwright/test';
+import { test, expect, type Locator, type Page, type Route } from '@playwright/test';
 
 // Password login. Supabase is faked, so this checks the app's side: what it
 // sends and where it takes you. No email is involved for players (#65).
@@ -214,16 +214,75 @@ for (const [name, size] of [
 		expect(overflowX).toBeLessThanOrEqual(0);
 		// When the panel needs more room than the screen, the page scrolls rather
 		// than clipping it: each control can be scrolled to and seen whole.
-		for (const control of [
+		const reachable = async (controls: Locator[]) => {
+			for (const control of controls) {
+				await control.scrollIntoViewIfNeeded();
+				await expect(control).toBeInViewport({ ratio: 0.95 }); // allows sub-pixel rounding
+			}
+		};
+		const notice = page.getByRole('link', { name: 'Homebrew Content Policy' });
+		await reachable([
 			page.getByRole('tab', { name: 'CREATE ACCOUNT' }),
 			page.getByLabel('Email'),
 			page.getByLabel('Password', { exact: true }),
 			page.getByRole('button', { name: 'LOG IN', exact: true }),
 			page.getByRole('button', { name: 'Forgot password?' }),
-			page.getByRole('link', { name: 'Homebrew Content Policy' })
-		]) {
-			await control.scrollIntoViewIfNeeded();
-			await expect(control).toBeInViewport({ ratio: 0.95 }); // allows sub-pixel rounding
-		}
+			notice
+		]);
+		// CREATE ACCOUNT and the reset form carry more text; check them too, and
+		// with the text enlarged to 150%.
+		await page.getByRole('tab', { name: 'CREATE ACCOUNT' }).click();
+		await page.addStyleTag({ content: 'html { font-size: 150% !important; }' });
+		await reachable([page.getByLabel('Password', { exact: true }), page.getByRole('button', { name: 'CREATE ACCOUNT', exact: true }), notice]);
+		await page.getByRole('tab', { name: 'LOG IN' }).click();
+		await page.getByRole('button', { name: 'Forgot password?' }).click();
+		await reachable([page.getByLabel('Reset code'), page.getByLabel('New password'), page.getByRole('button', { name: 'SET NEW PASSWORD' }), notice]);
+		// Nothing in the login page runs off the side. (The shared top bar is
+		// left out: at 150% its menu button overflows on every page, which the
+		// nav rethink will deal with.)
+		const wide = await page.evaluate(() =>
+			[...document.querySelectorAll('.moon-stage .panel *')].filter((el) => el.getBoundingClientRect().right > innerWidth + 0.5).length
+		);
+		expect(wide).toBe(0);
 	});
 }
+
+test('Back and Forward between the two tabs start the form clean', async ({ page }) => {
+	await fakeSupabase(page, fresh({ 'player@example.com': 'right-password' }));
+	await page.goto('/account');
+	await fill(page, 'player@example.com', 'wrong-password');
+	await page.getByRole('button', { name: 'LOG IN', exact: true }).click();
+	await expect(page.locator('.readout')).toContainText('DENIED');
+	await page.goto('/account?new');
+	await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible();
+	await page.goBack();
+	await expect(page.getByRole('heading', { name: 'Log in' })).toBeVisible();
+	await page.goForward();
+	await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible();
+	await expect(page.locator('.readout')).not.toContainText('DENIED');
+	await expect(page.getByRole('alert')).toHaveCount(0);
+	await expect(page.getByLabel('Password', { exact: true })).toHaveValue('');
+});
+
+test('a cold load of /account?new never flashes the footer or the old panel', async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await fakeSupabase(page, fresh());
+	await page.addInitScript(() => {
+		const w = window as unknown as { __flash: string[] };
+		w.__flash = [];
+		const look = () => {
+			const at = `@${Math.round(performance.now())}ms`;
+			if (document.body?.textContent?.includes('CHECKING')) w.__flash.push(`checking ${at}`);
+			// Before the stylesheets load the browser paints nothing, so only check after.
+			const footer = document.querySelector('.shell > footer');
+			if (footer && document.styleSheets.length && getComputedStyle(footer).display !== 'none') w.__flash.push(`footer ${at}`);
+		};
+		new MutationObserver(look).observe(document, { childList: true, subtree: true });
+	});
+	for (let load = 0; load < 3; load++) {
+		if (load) await page.reload();
+		else await page.goto('/account?new');
+		await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible();
+		expect(await page.evaluate(() => (window as unknown as { __flash: string[] }).__flash)).toEqual([]);
+	}
+});

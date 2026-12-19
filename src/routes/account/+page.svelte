@@ -28,7 +28,7 @@
 			title: 'Create your account',
 			lede: "One account for everything: your characters, your friends' campaigns, and the ones you run as GM."
 		},
-		reset: { read: ['CREDENTIAL RESET', 'OPEN'], title: 'Reset your password', lede: 'Ask your GM for a reset code. It works once, for 30 minutes.' }
+		reset: { read: ['CREDENTIAL RESET', 'OPEN'], title: 'Reset your password', lede: 'Forgotten it? Set a new one with a reset code from your GM.' }
 	} as const;
 	const screen = $derived(SCREENS[mode]);
 	const dots = (label: string) => ` ${'.'.repeat(Math.max(3, 26 - label.length))} `;

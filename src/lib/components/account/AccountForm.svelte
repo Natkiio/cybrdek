@@ -6,6 +6,7 @@
 	// Log in, create an account, or reset a password with a GM's code. Used on
 	// the login page (#206) and the join page. LOG IN and CREATE ACCOUNT are tabs;
 	// the reset form has none, and links back.
+	import { untrack } from 'svelte';
 	import { sendMagicLink, signIn, signUp } from '#lib/supabase/gm.svelte.ts';
 	import { resetPassword } from '#lib/supabase/reset.ts';
 
@@ -40,10 +41,18 @@
 
 	function switchTo(next: AccountMode) {
 		mode = next;
-		error = '';
-		denied = false;
-		password = '';
 	}
+
+	// Whatever changes the form (a tab, the reset link, or the page following the
+	// URL on Back/Forward), start it clean: no old error, DENIED or password.
+	$effect(() => {
+		void mode;
+		untrack(() => {
+			error = '';
+			denied = false;
+			password = '';
+		});
+	});
 
 	// Arrow keys move between the two tabs, as in any tab list.
 	function tabKeys(event: KeyboardEvent) {
@@ -122,6 +131,7 @@
 	</div>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	{#if creating}<p class="hint">Keep this password safe. If you forget it, your GM can give you a reset code.</p>{/if}
+	{#if mode === 'reset'}<p class="hint">Ask your GM for a reset code. It works once, for 30 minutes.</p>{/if}
 	<button type="submit" class="submit" disabled={busy}>
 		{mode === 'create' ? 'CREATE ACCOUNT' : mode === 'reset' ? 'SET NEW PASSWORD' : 'LOG IN'}
 	</button>
