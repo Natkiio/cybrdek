@@ -161,7 +161,7 @@ test('signed-out Home and roster do not retain the account runner or campaign su
 	await page.getByRole('button', { name: 'SIGN OUT', exact: true }).click();
 	await expect(page.getByRole('link', { name: 'SIGN IN', exact: true })).toBeVisible();
 	await page.goto('/');
-	await expect(page.getByRole('region', { name: /Characters, and NPCs in one Place/ })).toBeVisible(); // the splash, and nothing of the account
+	await expect(page.getByRole('region', { name: /Characters, and Campaigns in one Place/ })).toBeVisible(); // the splash, and nothing of the account
 	await expect(page.getByRole('region', { name: 'Your character' })).toHaveCount(0);
 	await page.goto('/characters');
 	await expect(page.locator('article.character-row')).toHaveCount(0);

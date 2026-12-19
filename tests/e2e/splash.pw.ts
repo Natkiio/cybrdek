@@ -3,7 +3,7 @@ import { signedIn } from './signed-in.ts';
 
 // The signed-out splash (#192, #196): a live ASCII moon bleeding digits over a night city.
 
-const SPLASH = { name: /Characters, and NPCs in one Place/ };
+const SPLASH = { name: /Characters, and Campaigns in one Place/ };
 
 /** A cheap fingerprint of what the canvas shows right now. */
 async function fingerprint(page: Page): Promise<{ lit: number; sum: number }> {
