@@ -1,4 +1,5 @@
 <script lang="ts">
+	import HomebrewNotice from '#lib/components/HomebrewNotice.svelte';
 	import '../app.css';
 	import favicon from '#lib/assets/favicon.svg';
 	import { onMount, untrack } from 'svelte';
@@ -129,13 +130,8 @@
 		{@render children()}
 	</main>
 
-	<!-- Wording from R. Talsorian Games' Homebrew Content Policy. Keep it on every page. -->
-	<footer>
-		Cybrdek is unofficial content provided under the
-		<a href="https://rtalsoriangames.com/homebrew-content-policy/" rel="noreferrer">Homebrew Content Policy</a>
-		of R. Talsorian Games and is not approved or endorsed by RTG. This content references materials
-		that are the property of R. Talsorian Games and its licensees.
-	</footer>
+	<!-- R. Talsorian's Homebrew Content Policy notice: on every page. -->
+	<footer><HomebrewNotice /></footer>
 </div>
 
 <style>
@@ -161,7 +157,12 @@
 		line-height: 1.5;
 	}
 
-	footer a {
+	/* The signed-out splash fills the screen and carries the notice itself. */
+	.shell:has(:global(.splash)) > footer {
+		display: none;
+	}
+
+	footer :global(a) {
 		color: var(--label);
 		text-decoration: underline;
 	}

@@ -68,9 +68,9 @@
 <h1 class="sr-only">Home</h1>
 
 {#if gm.ready && !gm.email}
-	<!-- Signed out: the splash (#192). The device dashboard stays below it for now. -->
+	<!-- Signed out: the splash is the whole page (#192, #198). -->
 	<AsciiSplash />
-{/if}
+{:else}
 
 <div class="dashboard wide-page">
 <section class="next" aria-labelledby="next-title">
@@ -111,6 +111,7 @@
 </section>
 <div class="roll-column"><RollLog secondaryControls /></div>
 </div>
+{/if}
 
 <style>
 	.me {

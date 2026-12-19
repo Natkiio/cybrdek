@@ -1,7 +1,9 @@
 import { test, expect, type Page } from '@playwright/test';
+import { signedIn } from './signed-in.ts';
 
-// The boot sequence and the home dashboard (#101). Supabase is cut off: all of
-// this works from the device alone.
+// The boot sequence and the home dashboard (#101). The dashboard is signed-in
+// Home (signed out shows only the splash, #198), so a fake player is signed in
+// and the cloud answers empty: the rest works from the device.
 const FORCE = 'cybrdek:force-boot';
 
 async function seed(page: Page, character: Record<string, unknown>) {
@@ -35,7 +37,7 @@ const vex = {
 };
 
 test.beforeEach(async ({ context }) => {
-	await context.route(/supabase\.co/, (route) => route.abort());
+	await signedIn(context);
 });
 
 test('opening the app plays the boot sequence, then lands on the page', async ({ page }) => {
@@ -132,9 +134,8 @@ test('reduced-motion CSS hides the server-rendered boot while hydration is delay
 
 test('dashboard sheet links encode reserved characters in imported IDs', async ({ page }) => {
 	const id = 'runner?version=1#copy';
+	// (The roster's OPEN links are covered with a synced account in home-roster.pw.ts.)
 	await seed(page, { ...vex, id });
-	await page.reload();
-	await expect(page.getByRole('link', { name: 'OPEN', exact: true })).toHaveAttribute('href', `/characters/${encodeURIComponent(id)}`);
 	await page.goto('/');
 	const sheet = page.getByRole('link', { name: 'SHEET →', exact: true });
 	await expect(sheet).toHaveAttribute('href', `/characters/${encodeURIComponent(id)}`);

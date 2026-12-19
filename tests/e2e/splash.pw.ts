@@ -3,7 +3,7 @@ import { signedIn } from './signed-in.ts';
 
 // The signed-out splash (#192, #196): a live ASCII moon bleeding digits over a night city.
 
-const SPLASH = { name: /campaigns in one place/ };
+const SPLASH = { name: /Characters, and NPCs in one Place/ };
 
 /** A cheap fingerprint of what the canvas shows right now. */
 async function fingerprint(page: Page): Promise<{ lit: number; sum: number }> {
@@ -34,9 +34,17 @@ test('signed out, Home opens on the splash and the picture keeps moving', async 
 	const b = await fingerprint(page);
 	expect(b.sum).not.toBe(a.sum);
 
-	// It fills the width without a sideways scroll.
-	const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-	expect(overflow).toBeLessThanOrEqual(0);
+	// It is the whole page: no scrolling either way, no device dashboard below it,
+	// and the Homebrew Content Policy notice rides along inside it.
+	const overflow = await page.evaluate(() => ({
+		x: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+		y: document.documentElement.scrollHeight - document.documentElement.clientHeight
+	}));
+	expect(overflow.x).toBeLessThanOrEqual(0);
+	expect(overflow.y).toBeLessThanOrEqual(1);
+	await expect(page.getByRole('heading', { name: 'NEXT UP' })).toHaveCount(0);
+	await expect(splash.getByRole('link', { name: 'Homebrew Content Policy' })).toBeVisible();
+	await expect(page.locator('footer')).toBeHidden();
 });
 
 test('with reduced motion it draws one still frame', async ({ browser }) => {
@@ -60,6 +68,9 @@ test('on a phone the panel and both links still fit', async ({ browser }) => {
 	const splash = page.getByRole('region', SPLASH);
 	await expect(splash.getByRole('link', { name: 'LOG IN' })).toBeInViewport();
 	await expect(splash.getByRole('link', { name: 'CREATE ACCOUNT' })).toBeInViewport();
+	await expect(splash.getByRole('link', { name: 'Homebrew Content Policy' })).toBeInViewport();
+	const scroll = await page.evaluate(() => document.documentElement.scrollHeight - document.documentElement.clientHeight);
+	expect(scroll).toBeLessThanOrEqual(1);
 	await context.close();
 });
 
@@ -69,4 +80,5 @@ test('signed in, there is no splash', async ({ page, context }) => {
 	await expect(page.getByRole('heading', { name: 'Home' })).toBeAttached();
 	await expect(page.getByRole('heading', { name: 'NEXT UP' })).toBeVisible();
 	await expect(page.getByRole('region', SPLASH)).toHaveCount(0);
+	await expect(page.getByRole('link', { name: 'Homebrew Content Policy' })).toBeVisible(); // back in the footer
 });
