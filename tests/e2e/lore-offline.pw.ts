@@ -50,5 +50,5 @@ test('lore list and entry pages open offline from the on-device copy', async ({ 
 	await expect(page.getByText('Secret Plan')).toHaveCount(0);
 
 	await page.goto('/account');
-	await expect(page.getByRole('heading', { name: /WELCOME TO CYBRDEK|ACCOUNT/ })).toBeVisible();
+	await expect(page.getByRole('heading', { name: /^Log in$|^ACCOUNT$/ })).toBeVisible();
 });

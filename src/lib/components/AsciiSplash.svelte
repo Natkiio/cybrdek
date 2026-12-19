@@ -1,37 +1,11 @@
 <script lang="ts">
 	// The signed-out splash (#192, #196): a dark red moon hangs over an ASCII night
-	// city, bleeding streams of digits onto the streets.
-	// The picture is drawn by a plain canvas renderer; this component only starts
-	// it, and the cleanup returned from the effect stops it when Home unmounts.
-	import { startAscii } from '#lib/splash/ascii.ts';
-	import HomebrewNotice from '#lib/components/HomebrewNotice.svelte';
-
-	let canvas = $state<HTMLCanvasElement>();
-	let section = $state<HTMLElement>();
-	/** The height that fills the window below the bar, measured; the CSS guess stands until then. */
-	let fill = $state<number>();
-
-	$effect(() => {
-		if (!section) return;
-		const el = section;
-		const measure = () => (fill = innerHeight - (el.getBoundingClientRect().top + scrollY));
-		measure();
-		addEventListener('resize', measure);
-		return () => removeEventListener('resize', measure);
-	});
-
-	$effect(() => {
-		if (!canvas) return;
-		const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-		return startAscii(canvas, still);
-	});
+	// city, bleeding streams of digits onto the streets. MoonStage draws the
+	// picture and the notice (#206); this is the copy panel on top.
+	import MoonStage from '#lib/components/MoonStage.svelte';
 </script>
 
-<section class="splash" aria-labelledby="splash-title" bind:this={section} style:height={fill ? `${fill}px` : undefined}>
-	<div class="art" role="img" aria-label="Animated ASCII art: a dark red moon hangs over a night city, bleeding streams of digits onto the streets">
-		<canvas bind:this={canvas}></canvas>
-		<div class="scan"></div>
-	</div>
+<MoonStage labelledby="splash-title" class="splash">
 	<div class="copy">
 		<div class="readout" aria-hidden="true">
 			<span>&gt; BOOT CYBRDEK v2045 ........ OK</span>
@@ -45,74 +19,14 @@
 			<a href="/account">LOG IN</a>
 		</div>
 	</div>
-	<p class="notice"><HomebrewNotice /></p>
-</section>
+</MoonStage>
 
 <style>
-	/* Full bleed and the whole page: out of the reading width, from the bar to the
-	   bottom of the screen, cancelling the page's own padding. The copy panel and
-	   the notice stack at the bottom on a phone. */
-	.splash {
-		position: relative;
-		display: flex;
-		flex-direction: column;
-		justify-content: flex-end;
-		width: 100vw;
-		margin: -1.25rem calc(50% - 50vw) -1rem;
-		height: calc(100svh - 3.5rem - 1px);
-		min-height: 34rem;
-		overflow: hidden;
-		background: var(--bg-0);
-	}
-
-	.notice {
-		position: relative;
-		max-width: none;
-		margin: 0;
-		padding: 0.5rem clamp(0.75rem, 3vw, 4.5rem);
-		background: linear-gradient(transparent, var(--bg-0) 45%);
-		color: var(--muted);
-		font-size: 0.68rem;
-		line-height: 1.45;
-	}
-
-	.notice :global(a) {
-		color: var(--label);
-		text-decoration: underline;
-	}
-
-	:global(html:has(.splash)) {
-		overflow-x: clip;
-	}
-
-	.art,
-	canvas {
-		position: absolute;
-		inset: 0;
-		width: 100%;
-		height: 100%;
-		display: block;
-	}
-
-	.scan {
-		position: absolute;
-		inset: 0;
-		pointer-events: none;
-		background:
-			repeating-linear-gradient(to bottom, transparent 0 2px, rgba(0, 0, 0, 0.32) 2px 3px),
-			radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.6));
-	}
-
 	.copy {
-		position: relative;
-		margin: 0 0.75rem 0.25rem;
 		display: grid;
 		gap: 0.6rem;
 		justify-items: center;
 		text-align: center;
-		padding: 1rem;
-		background: rgba(5, 5, 5, 0.86);
-		border: 1px solid var(--frame-dim);
 	}
 
 	.readout {
@@ -173,17 +87,9 @@
 		outline-offset: 2px;
 	}
 
-	/* Laptops: the panel on the left, the face on the right. */
+	/* Laptops: the panel sits on the left, so its text lines up left. */
 	@media (min-width: 760px) {
 		.copy {
-			position: absolute;
-			margin: 0;
-			left: clamp(1rem, 3vw, 4.5rem);
-			right: auto;
-			bottom: auto;
-			top: 50%;
-			transform: translateY(-50%);
-			width: min(28rem, 40%);
 			justify-items: start;
 			text-align: left;
 		}
