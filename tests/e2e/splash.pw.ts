@@ -96,7 +96,7 @@ test('signed in, there is no splash', async ({ page, context }) => {
 	await expect(page.getByRole('link', { name: 'Homebrew Content Policy' })).toBeVisible(); // back in the footer
 });
 
-test('phone reload never flashes the dashboard under the splash', async ({ page, context }) => {
+test('phone reload never flashes the dashboard or the footer before the splash', async ({ page, context }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
 	await context.route(/supabase\.co/, (route) => route.abort());
 	// Watch the DOM from the very first byte: any dashboard element counts, even for one frame.
@@ -104,7 +104,13 @@ test('phone reload never flashes the dashboard under the splash', async ({ page,
 		const w = window as unknown as { __flash: string[] };
 		w.__flash = [];
 		const look = () => {
-			if (document.querySelector('.dashboard')) w.__flash.push(`dashboard @${Math.round(performance.now())}ms`);
+			const at = `@${Math.round(performance.now())}ms`;
+			if (document.querySelector('.dashboard')) w.__flash.push(`dashboard ${at}`);
+			// The page footer (its own copy of the notice) must not show either:
+			// signed out, the splash carries the notice (#204). Before the
+			// stylesheets load the browser paints nothing, so only check after.
+			const footer = document.querySelector('.shell > footer');
+			if (footer && document.styleSheets.length && getComputedStyle(footer).display !== 'none') w.__flash.push(`footer ${at}`);
 		};
 		new MutationObserver(look).observe(document, { childList: true, subtree: true });
 		document.addEventListener('DOMContentLoaded', look);

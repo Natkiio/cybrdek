@@ -147,8 +147,9 @@
 		line-height: 1.5;
 	}
 
-	/* The signed-out splash fills the screen and carries the notice itself. */
-	.shell:has(:global(.splash)) > footer {
+	/* The signed-out splash fills the screen and carries the notice itself.
+	   Home's brief "signed in or not?" placeholder hides it too (#204). */
+	.shell:has(:global(.splash, .splash-wait)) > footer {
 		display: none;
 	}
 

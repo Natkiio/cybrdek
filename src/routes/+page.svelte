@@ -69,7 +69,9 @@
 
 {#if !gm.session}
 	<!-- Not known yet whether anyone is signed in (a local read, a few ms):
-	     draw nothing rather than flash the wrong view (#202). -->
+	     draw nothing rather than flash the wrong view (#202), and keep the
+	     page footer hidden meanwhile, as the splash does (#204). -->
+	<div class="splash-wait" aria-hidden="true"></div>
 {:else if !gm.email}
 	<!-- Signed out: the splash is the whole page (#192, #198). -->
 	<AsciiSplash />
