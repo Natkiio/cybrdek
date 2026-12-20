@@ -53,14 +53,16 @@ export function maintenanceHtml(): string {
 `;
 }
 
-/** What the server answers while maintenance is on: the page for browsers asking
- *  for HTML, plain text for anything else (fetches, API calls). HEAD gets the same
+/** What the server answers while maintenance is on: the page for browsers loading
+ *  a page (GET/HEAD asking for HTML), plain text for anything else (form posts,
+ *  fetches, API calls). HEAD gets the same
  *  status and headers with no body. Returns null when maintenance is off, so the
  *  request carries on as normal. */
 export function maintenanceGate(on: boolean, request: Request): Response | null {
 	if (!on) return null;
 
-	const wantsHtml = (request.headers.get('accept') ?? '').includes('text/html');
+	const isRead = request.method === 'GET' || request.method === 'HEAD';
+	const wantsHtml = isRead && (request.headers.get('accept') ?? '').includes('text/html');
 	const headers = {
 		'content-type': wantsHtml ? 'text/html; charset=utf-8' : 'text/plain; charset=utf-8',
 		'cache-control': 'no-store',

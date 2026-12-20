@@ -28,6 +28,13 @@ describe('maintenanceGate', () => {
 		expect(await res.text()).toContain('offline');
 	});
 
+	it('answers a POST with the plain 503, even when it asks for HTML', async () => {
+		const res = maintenanceGate(true, page('/account', 'POST'))!;
+		expect(res.status).toBe(503);
+		expect(res.headers.get('content-type')).toContain('text/plain');
+		expect(await res.text()).not.toContain('<html');
+	});
+
 	it('gives HEAD the same status and headers with no body', async () => {
 		const get = maintenanceGate(true, page('/'))!;
 		const head = maintenanceGate(true, page('/', 'HEAD'))!;

@@ -8,42 +8,55 @@ import { spawn, type ChildProcess } from 'node:child_process';
 
 const PORT = 4179;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
-let server: ChildProcess | undefined;
+const VITE = 'node_modules/vite/bin/vite.js';
+
+type Server = { child: ChildProcess; exited: Promise<void>; hasExited: () => boolean };
+let server: Server | undefined;
+
+const answers = () => fetch(`${ORIGIN}/rules`).then(() => true, () => false);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function startServer(maintenance: boolean) {
 	await stopServer();
+	// Something else on the port would answer instead of our server: fail loudly.
+	if (await answers()) throw new Error(`port ${PORT} is already in use`);
+
 	const env = { ...process.env };
 	if (maintenance) env.MAINTENANCE = '1';
 	else delete env.MAINTENANCE;
-	server = spawn('npx', ['vite', 'preview', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort'], { env, stdio: 'ignore' });
-	// Wait until it answers (any status: maintenance answers 503).
+	// Run Vite's own entry with this Node, so the process we stop is the one listening.
+	const child = spawn(process.execPath, [VITE, 'preview', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort'], { env, stdio: 'ignore' });
+	// Listen for exit from the start, so a child that dies early can't hang cleanup.
+	let done = false;
+	const exited = new Promise<void>((resolve) => {
+		const finish = () => {
+			done = true;
+			resolve();
+		};
+		child.once('exit', finish);
+		child.once('error', finish);
+	});
+	server = { child, exited, hasExited: () => done };
+
 	for (let i = 0; i < 100; i++) {
-		try {
-			await fetch(`${ORIGIN}/rules`);
-			return;
-		} catch {
-			await new Promise((r) => setTimeout(r, 200));
-		}
+		if (done) throw new Error('preview server exited before it was ready');
+		if (await answers()) return; // any status: maintenance answers 503
+		await sleep(200);
 	}
 	throw new Error('preview server did not start');
 }
 
 async function stopServer() {
 	if (!server) return;
-	const s = server;
+	const { child, exited, hasExited } = server;
 	server = undefined;
-	const exited = new Promise((r) => s.once('exit', r));
-	s.kill();
+	if (!hasExited()) child.kill();
 	await exited;
-	// Wait until the port is free again.
 	for (let i = 0; i < 50; i++) {
-		try {
-			await fetch(`${ORIGIN}/rules`);
-			await new Promise((r) => setTimeout(r, 100));
-		} catch {
-			return;
-		}
+		if (!(await answers())) return;
+		await sleep(100);
 	}
+	throw new Error(`port ${PORT} is still in use after stopping the server`);
 }
 
 test.describe.configure({ mode: 'serial' });
