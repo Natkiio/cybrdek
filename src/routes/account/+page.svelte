@@ -1,16 +1,37 @@
 <script lang="ts">
-	// Your account (#109). Signed out: the welcome page, to log in or make an
-	// account. There's one kind of account: you're the GM of the campaigns you
-	// create and a player in the ones you join. Signed in: settings and sign-out.
+	// Your account (#109). Signed out: the login page on the moon backdrop (#206),
+	// to log in or make an account. There's one kind of account: you're the GM of
+	// the campaigns you create and a player in the ones you join. Signed in:
+	// settings and sign-out.
 	import { page } from '$app/state';
-	import AccountForm from '#lib/components/account/AccountForm.svelte';
+	import AccountForm, { type AccountMode } from '#lib/components/account/AccountForm.svelte';
+	import MoonStage from '#lib/components/MoonStage.svelte';
 	import ResetCodePanel from '#lib/components/account/ResetCodePanel.svelte';
 	import Panel from '#lib/components/Panel.svelte';
 	import { myRole, type CampaignRole } from '#lib/campaigns/api.ts';
 	import { campaign, VOYAGE_CITY_ID } from '#lib/campaigns/current.svelte.ts';
 	import { changePassword, gm, signOut } from '#lib/supabase/gm.svelte.ts';
 
-	const start = $derived(page.url.searchParams.has('new') ? 'create' : 'sign-in');
+	const start = $derived<AccountMode>(page.url.searchParams.has('new') ? 'create' : 'sign-in');
+	let mode = $state<AccountMode>('sign-in');
+	let denied = $state(false);
+	// The splash's CREATE ACCOUNT opens /account?new; LOG IN and the bar open /account.
+	$effect(() => {
+		mode = start;
+	});
+
+	// What the login panel says for each form: the readout, title and intro.
+	const SCREENS = {
+		'sign-in': { read: ['AUTH REQUEST', 'OPEN'], title: 'Log in', lede: 'Welcome back. Your characters and campaigns are waiting.' },
+		create: {
+			read: ['NEW OPERATOR', 'REGISTER'],
+			title: 'Create your account',
+			lede: "One account for everything: your characters, your friends' campaigns, and the ones you run as GM."
+		},
+		reset: { read: ['CREDENTIAL RESET', 'OPEN'], title: 'Reset your password', lede: 'Forgotten it? Set a new one with a reset code from your GM.' }
+	} as const;
+	const screen = $derived(SCREENS[mode]);
+	const dots = (label: string) => ` ${'.'.repeat(Math.max(3, 26 - label.length))} `;
 
 	let password = $state('');
 	let saved = $state(false);
@@ -39,10 +60,32 @@
 </script>
 
 <svelte:head>
-	<title>{gm.email ? 'ACCOUNT' : 'WELCOME'} // CYBRDEK</title>
+	<title>{gm.email ? 'ACCOUNT' : screen.title.toUpperCase()} // CYBRDEK</title>
 </svelte:head>
 
-{#if !gm.ready}
+{#if !gm.session}
+	<!-- Not known yet whether anyone is signed in: show nothing rather than the
+	     wrong page, and keep the footer hidden meanwhile (#202, #204). -->
+	<div class="splash-wait" aria-hidden="true"></div>
+{:else if !gm.email}
+	<MoonStage labelledby="login-title">
+		<div class="login" class:tabbed={mode !== 'reset'}>
+			<div class="readout" aria-hidden="true">
+				<span>&gt; LINK NIGHT CITY NET ....... OK</span>
+				{#if denied}
+					<span>&gt; AUTH REQUEST{dots('AUTH REQUEST')}<span class="denied">DENIED</span></span>
+					<span>&gt; RETRY<span class="cursor">_</span></span>
+				{:else}
+					<span>&gt; {screen.read[0]}{dots(screen.read[0])}{screen.read[1]}</span>
+					<span>&gt; {mode === 'reset' ? 'AWAITING CODE' : 'AWAITING OPERATOR'}<span class="cursor">_</span></span>
+				{/if}
+			</div>
+			<h1 id="login-title">{screen.title}</h1>
+			<p class="lede">{screen.lede}</p>
+			<AccountForm emailLink bind:mode bind:denied />
+		</div>
+	</MoonStage>
+{:else if !gm.ready}
 	<h1>ACCOUNT</h1>
 	<Panel title="SESSION"><p class="dim">CHECKING…</p></Panel>
 {:else if gm.email}
@@ -85,19 +128,61 @@
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
 	</Panel>
 	{#if gm.userId}<ResetCodePanel userId={gm.userId} />{/if}
-{:else}
-	<h1>WELCOME TO CYBRDEK</h1>
-	<Panel title="LOG IN OR CREATE AN ACCOUNT">
-		<p class="dim">
-			One account for everything: keep your characters in the cloud, join your friends' campaigns, or start your own and
-			run it as its GM.
-		</p>
-		{#key start}<AccountForm emailLink {start} />{/key}
-	</Panel>
-	<p class="dim"><a class="action-link" href="/">KEEP BROWSING WITHOUT AN ACCOUNT →</a> Characters stay on this device, and public campaigns are open to read.</p>
 {/if}
 
 <style>
+	.login {
+		display: grid;
+		gap: 0.7rem;
+	}
+
+	.readout {
+		display: grid;
+		gap: 2px;
+		font: 0.8rem var(--f-mono);
+		color: var(--muted);
+	}
+
+	.denied {
+		color: var(--red-soft);
+	}
+
+	.cursor {
+		color: var(--red);
+	}
+
+	.login h1 {
+		margin: 0;
+		font: 400 clamp(1rem, 2.2vw, 1.3rem) / 1.3 var(--f-label);
+		color: var(--bright);
+	}
+
+	.lede {
+		margin: 0;
+		color: var(--muted);
+		font: 500 1rem/1.4 var(--f-text);
+	}
+
+	/* Phones: on the LOG IN / CREATE tabs the intro gives way to the moon. The
+	   reset form keeps it, because there it carries the instructions. */
+	@media (max-width: 759px) {
+		.tabbed .lede {
+			display: none;
+		}
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		.cursor {
+			animation: blink 1s steps(1) infinite;
+		}
+	}
+
+	@keyframes blink {
+		50% {
+			opacity: 0;
+		}
+	}
+
 	form {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) auto;

@@ -267,7 +267,7 @@ test('signing out takes account characters off the device; the cloud keeps them'
 
 	await page.goto('/account');
 	await page.getByRole('button', { name: 'SIGN OUT' }).click();
-	await expect(page.getByRole('button', { name: 'SIGN IN', exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'LOG IN', exact: true })).toBeVisible();
 	// Signed in, a device-only character would move into the account (#140), so it's added after.
 	await seedDeviceOnly(page, 'local', 'Device Only');
 	await page.goto('/characters');

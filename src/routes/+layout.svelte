@@ -147,9 +147,9 @@
 		line-height: 1.5;
 	}
 
-	/* The signed-out splash fills the screen and carries the notice itself.
-	   Home's brief "signed in or not?" placeholder hides it too (#204). */
-	.shell:has(:global(.splash, .splash-wait)) > footer {
+	/* The moon pages (signed-out splash, login) fill the screen and carry the
+	   notice themselves (#206). Home's brief "signed in or not?" placeholder hides it too (#204). */
+	.shell:has(:global(.moon-stage, .splash-wait)) > footer {
 		display: none;
 	}
 
@@ -187,7 +187,7 @@
 
 	.brand {
 		font-family: var(--f-label);
-		font-size: 0.8rem;
+		font-size: 0.66rem;
 		letter-spacing: 0.06em;
 		color: var(--red);
 		text-shadow: 0 0 12px var(--red-glow);
@@ -232,6 +232,7 @@
 		justify-content: center;
 		min-width: 44px;
 		color: var(--label);
+		font-size: 0.62rem; /* smaller than the campaign chip (#206) */
 	}
 
 	.account.gm {
