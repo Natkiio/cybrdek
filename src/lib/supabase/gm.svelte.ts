@@ -50,6 +50,13 @@ function writeRecovery(userId: string | null) {
 	}
 }
 
+// Did *this* page open from a reset link? Read once, as the module loads: before
+// the Supabase client exists, so before it reads and tidies the URL. Supabase
+// also broadcasts PASSWORD_RECOVERY to the other open tabs, and only this tab
+// should treat it as a reset.
+let openedFromResetLink =
+	typeof location !== 'undefined' && /(^|[#&])type=recovery(&|$)/.test(location.hash);
+
 /** The new password is saved (or the reset was abandoned): back to a normal session. */
 export function clearRecovery() {
 	writeRecovery(null);
@@ -73,10 +80,12 @@ export function startGmSession() {
 		const userId = session?.user.id ?? null;
 		// A reset link signs its account in and says so with this event, once.
 		// Note it before anything else, so the account-change reload below
-		// can't lose it. Any other account (or signing out, here or in another
-		// tab) ends it.
-		if (event === 'PASSWORD_RECOVERY' && userId) writeRecovery(userId);
-		else if (readRecovery() !== userId) writeRecovery(null);
+		// can't lose it, and only in the tab the link opened. Any other account
+		// (or signing out, here or in another tab) ends it.
+		if (event === 'PASSWORD_RECOVERY' && userId && openedFromResetLink) {
+			openedFromResetLink = false;
+			writeRecovery(userId);
+		} else if (readRecovery() !== userId) writeRecovery(null);
 		gm.recovering = !!userId && readRecovery() === userId;
 		// A private campaign's pages hold what this account was allowed to see,
 		// and gm.isGm can stay false from one player to the next. So when the

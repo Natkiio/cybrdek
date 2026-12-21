@@ -173,3 +173,25 @@ test('signing out in another tab ends the reset', async ({ page, context }) => {
 	await expect(page.getByLabel('New password', { exact: true })).toHaveCount(0);
 	expect(await recoveryMark(page)).toBeNull();
 });
+
+test('only the tab the link opened in shows the reset, even after a reload', async ({ page, context }) => {
+	// Supabase broadcasts PASSWORD_RECOVERY to every open tab; only the link's
+	// own tab should treat it as a reset.
+	await fakeSupabase(page, { saved: [] });
+	await page.goto('/account/reset');
+	await expect(page.getByRole('heading', { name: 'Open your reset link' })).toBeVisible();
+
+	const linkTab = await context.newPage();
+	await linkTab.goto(link());
+	await expect(linkTab.getByRole('heading', { name: 'Choose a new password' })).toBeVisible();
+
+	// The tab that was already open is signed in now (same account), but isn't resetting.
+	await expect(page.getByRole('heading', { name: 'Nothing to reset' })).toBeVisible();
+	await expect(page.getByLabel('New password', { exact: true })).toHaveCount(0);
+	expect(await recoveryMark(page)).toBeNull();
+	await page.reload();
+	await expect(page.getByRole('heading', { name: 'Nothing to reset' })).toBeVisible();
+
+	await linkTab.reload();
+	await expect(linkTab.getByRole('heading', { name: 'Choose a new password' })).toBeVisible();
+});

@@ -21,14 +21,23 @@
 	let password = $state('');
 	let busy = $state(false);
 	let error = $state('');
+	// The address a reset was sent for: kept with its request, so Sent names it
+	// even if the box changed meanwhile.
+	let sentTo = $state('');
 
 	async function submit(event: SubmitEvent) {
 		event.preventDefault();
 		busy = true;
 		if (mode === 'forgot') {
-			error = (await requestPasswordReset(email)) ?? '';
+			const requested = email.trim();
+			const failed = await requestPasswordReset(requested);
 			busy = false;
-			if (!error) switchTo('sent');
+			if (mode !== 'forgot') return; // left Forgot while it was sending
+			error = failed ?? '';
+			if (!failed) {
+				sentTo = requested;
+				switchTo('sent');
+			}
 			return;
 		}
 		error = (await (creating ? signUp : signIn)(email, password)) ?? '';
@@ -80,7 +89,7 @@
 
 {#if mode === 'sent'}
 	<!-- The same words whether or not the address has an account. -->
-	<p class="ok" role="status">If <strong>{email.trim()}</strong> has an account, a reset link is on its way. It works once, for an hour.</p>
+	<p class="ok" role="status">If <strong>{sentTo}</strong> has an account, a reset link is on its way. It works once, for an hour.</p>
 	<p class="hint">Nothing after a few minutes? Check your spam folder, or try again.</p>
 {:else}
 	<form
@@ -91,7 +100,16 @@
 	>
 		<div class="field">
 			<span class="prompt" aria-hidden="true">&gt;</span><label for="{id}-email">Email</label>
-			<input id="{id}-email" type="email" autocomplete="email" required placeholder="you@example.com" aria-invalid={denied || undefined} bind:value={email} />
+			<input
+				id="{id}-email"
+				type="email"
+				autocomplete="email"
+				required
+				placeholder="you@example.com"
+				readonly={busy}
+				aria-invalid={denied || undefined}
+				bind:value={email}
+			/>
 		</div>
 		{#if tabbed}
 			<div class="field">
@@ -121,7 +139,7 @@
 	{#if mode === 'sign-in'}
 		<button type="button" class="link" onclick={() => switchTo('forgot')}>Forgot password?</button>
 	{:else if mode === 'forgot'}
-		<button type="button" class="link" onclick={() => switchTo('sign-in')}>← Back to log in</button>
+		<button type="button" class="link" disabled={busy} onclick={() => switchTo('sign-in')}>← Back to log in</button>
 	{:else if mode === 'sent'}
 		<button type="button" class="link" onclick={() => switchTo('sign-in')}>← Back to log in</button>
 		<button type="button" class="link" onclick={() => switchTo('forgot')}>Try again</button>

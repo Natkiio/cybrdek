@@ -12,6 +12,8 @@ interface Fake {
 	resets: { email: string; redirectTo: string }[];
 	// When set, the reset request fails with this HTTP status (e.g. 429).
 	resetStatus?: number;
+	// When set, the reset request waits for this before answering.
+	resetGate?: Promise<void>;
 }
 
 const session = (email: string) => {
@@ -42,6 +44,7 @@ async function fakeSupabase(page: Page, fake: Fake) {
 		}
 		if (path.endsWith('/auth/v1/recover')) {
 			fake.resets.push({ email: body.email, redirectTo: new URL(req.url()).searchParams.get('redirect_to') ?? '' });
+			await fake.resetGate;
 			if (fake.resetStatus) return fail('over_email_send_rate_limit', 'email rate limit exceeded', fake.resetStatus);
 			return json({}); // the same for every address, account or not
 		}
@@ -320,4 +323,20 @@ test('a failed reset request says to try again, without claiming the email was s
 	await expect(page.getByRole('alert')).toHaveText("Couldn't send the email right now. Try again in a minute.");
 	await expect(page.getByRole('heading', { name: 'Check your email' })).toHaveCount(0);
 	expect(fake.resets).toHaveLength(1);
+});
+
+test('while a reset is sending, the address and Back are locked, and Sent names the address that was sent', async ({ page }) => {
+	let release = () => {};
+	const fake = fresh();
+	fake.resetGate = new Promise((resolve) => (release = resolve));
+	await fakeSupabase(page, fake);
+	await page.goto('/account?forgot');
+	await page.getByLabel('Email').fill('first@example.com');
+	await page.getByRole('button', { name: 'SEND RESET LINK' }).click();
+	await expect(page.getByLabel('Email')).toHaveAttribute('readonly', '');
+	await expect(page.getByRole('button', { name: '← Back to log in' })).toBeDisabled();
+	await expect(page.getByRole('button', { name: 'SEND RESET LINK' })).toBeDisabled();
+	release();
+	await expect(page.getByRole('status')).toContainText('If first@example.com has an account');
+	expect(fake.resets.map((r) => r.email)).toEqual(['first@example.com']);
 });
