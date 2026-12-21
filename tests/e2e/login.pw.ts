@@ -1,14 +1,17 @@
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test';
 
-// Password login. Supabase is faked, so this checks the app's side: what it
-// sends and where it takes you. No email is involved for players (#65).
+// Password login, and asking for a reset email. Supabase is faked, so this
+// checks the app's side: what it sends and where it takes you.
 const MINE = 'c0000000-0000-4000-8000-000000000002';
 
 interface Fake {
 	accounts: Record<string, string>;
 	joined: string[];
 	passwords: string[];
-	magicLinks: number;
+	// Reset-email requests: the address and where the link should return to.
+	resets: { email: string; redirectTo: string }[];
+	// When set, the reset request fails with this HTTP status (e.g. 429).
+	resetStatus?: number;
 }
 
 const session = (email: string) => {
@@ -37,9 +40,10 @@ async function fakeSupabase(page: Page, fake: Fake) {
 			fake.passwords.push(body.password);
 			return json(session('gm@example.com').user);
 		}
-		if (path.endsWith('/auth/v1/otp')) {
-			fake.magicLinks++;
-			return json({});
+		if (path.endsWith('/auth/v1/recover')) {
+			fake.resets.push({ email: body.email, redirectTo: new URL(req.url()).searchParams.get('redirect_to') ?? '' });
+			if (fake.resetStatus) return fail('over_email_send_rate_limit', 'email rate limit exceeded', fake.resetStatus);
+			return json({}); // the same for every address, account or not
 		}
 		if (path.endsWith('/rpc/is_campaign_gm')) return json(false);
 		if (path.endsWith('/rpc/join_campaign')) {
@@ -51,7 +55,7 @@ async function fakeSupabase(page: Page, fake: Fake) {
 	});
 }
 
-const fresh = (accounts: Record<string, string> = {}): Fake => ({ accounts, joined: [], passwords: [], magicLinks: 0 });
+const fresh = (accounts: Record<string, string> = {}): Fake => ({ accounts, joined: [], passwords: [], resets: [] });
 
 async function fill(page: Page, email: string, password: string) {
 	await page.getByLabel('Email').fill(email);
@@ -62,7 +66,6 @@ test('a new player creates an account from an invite and joins, with no email', 
 	const fake = fresh();
 	await fakeSupabase(page, fake);
 	await page.goto('/join/abc123');
-	await expect(page.getByRole('button', { name: /email me a link/i })).toHaveCount(0);
 	await page.getByRole('tab', { name: 'CREATE ACCOUNT' }).click();
 	await fill(page, 'player@example.com', 'long-enough');
 	await page.getByRole('button', { name: 'CREATE ACCOUNT' }).click();
@@ -73,7 +76,6 @@ test('a new player creates an account from an invite and joins, with no email', 
 	await expect(page.getByRole('link', { name: 'CAMPAIGN: Friend Game' })).toBeVisible();
 	expect(fake.accounts['player@example.com']).toBe('long-enough');
 	expect(fake.joined).toEqual(['abc123']);
-	expect(fake.magicLinks).toBe(0);
 });
 
 test('a returning player signs in; a wrong password says so and joins nothing', async ({ page }) => {
@@ -102,14 +104,11 @@ test('an email that already has an account is told to sign in', async ({ page })
 	await expect(page.getByRole('alert')).toContainText('already has an account');
 });
 
-test('the GM keeps the email link, then can set a password', async ({ page }) => {
+test('there is no magic-link button, and a signed-in player can change their password', async ({ page }) => {
 	const fake = fresh({ 'gm@example.com': 'old-password' });
 	await fakeSupabase(page, fake);
 	await page.goto('/account');
-	await page.getByLabel('Email').fill('gm@example.com');
-	await page.getByRole('button', { name: 'Admin: email me a link' }).click();
-	await expect(page.getByText('Link sent.')).toBeVisible();
-	expect(fake.magicLinks).toBe(1);
+	await expect(page.getByRole('button', { name: /email me a link/i })).toHaveCount(0);
 
 	await fill(page, 'gm@example.com', 'old-password');
 	await page.getByRole('button', { name: 'LOG IN', exact: true }).click();
@@ -171,11 +170,12 @@ test('the login page sits on the moon: tabs follow the splash buttons, arrow key
 	await page.keyboard.press('ArrowLeft');
 	await expect(page.getByRole('heading', { name: 'Log in' })).toBeVisible();
 
-	// Forgot password: no tabs, and a way back.
+	// Forgot password: no tabs, just the email, and a way back.
 	await page.getByRole('button', { name: 'Forgot password?' }).click();
 	await expect(page.getByRole('heading', { name: 'Reset your password' })).toBeVisible();
 	await expect(page.getByRole('tablist')).toHaveCount(0);
-	await expect(page.getByLabel('Reset code')).toBeVisible();
+	await expect(page.getByLabel('Email')).toBeVisible();
+	await expect(page.getByLabel('Password', { exact: true })).toHaveCount(0);
 	await page.getByRole('button', { name: '← Back to log in' }).click();
 	await expect(page.getByRole('tab', { name: 'LOG IN' })).toHaveAttribute('aria-selected', 'true');
 
@@ -236,7 +236,7 @@ for (const [name, size] of [
 		await reachable([page.getByLabel('Password', { exact: true }), page.getByRole('button', { name: 'CREATE ACCOUNT', exact: true }), notice]);
 		await page.getByRole('tab', { name: 'LOG IN' }).click();
 		await page.getByRole('button', { name: 'Forgot password?' }).click();
-		await reachable([page.getByLabel('Reset code'), page.getByLabel('New password'), page.getByRole('button', { name: 'SET NEW PASSWORD' }), notice]);
+		await reachable([page.getByLabel('Email'), page.getByRole('button', { name: 'SEND RESET LINK' }), page.getByRole('button', { name: '← Back to log in' }), notice]);
 		// Nothing in the login page runs off the side. (The shared top bar is
 		// left out: at 150% its menu button overflows on every page, which the
 		// nav rethink will deal with.)
@@ -285,4 +285,39 @@ test('a cold load of /account?new never flashes the footer or the old panel', as
 		await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible();
 		expect(await page.evaluate(() => (window as unknown as { __flash: string[] }).__flash)).toEqual([]);
 	}
+});
+
+test('Forgot sends one reset request that comes back to /account/reset, and says the same for any address', async ({ page }) => {
+	const fake = fresh({ 'player@example.com': 'right-password' });
+	await fakeSupabase(page, fake);
+	for (const email of ['player@example.com', 'nobody@example.com']) {
+		await page.goto('/account');
+		await page.getByRole('button', { name: 'Forgot password?' }).click();
+		await page.getByLabel('Email').fill(email);
+		await page.getByRole('button', { name: 'SEND RESET LINK' }).click();
+		await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
+		await expect(page.getByRole('status')).toHaveText(`If ${email} has an account, a reset link is on its way. It works once, for an hour.`);
+		await expect(page.locator('.readout')).toContainText('RESET LINK');
+	}
+	expect(fake.resets.map((r) => r.email)).toEqual(['player@example.com', 'nobody@example.com']);
+	for (const reset of fake.resets) expect(new URL(reset.redirectTo).pathname).toBe('/account/reset');
+
+	// Back to log in, and Try again returns to the Forgot form.
+	await page.getByRole('button', { name: 'Try again' }).click();
+	await expect(page.getByRole('button', { name: 'SEND RESET LINK' })).toBeVisible();
+	await page.getByRole('button', { name: '← Back to log in' }).click();
+	await expect(page.getByRole('tab', { name: 'LOG IN' })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('a failed reset request says to try again, without claiming the email was sent', async ({ page }) => {
+	const fake = fresh();
+	fake.resetStatus = 429;
+	await fakeSupabase(page, fake);
+	await page.goto('/account?forgot');
+	await expect(page.getByRole('heading', { name: 'Reset your password' })).toBeVisible();
+	await page.getByLabel('Email').fill('player@example.com');
+	await page.getByRole('button', { name: 'SEND RESET LINK' }).click();
+	await expect(page.getByRole('alert')).toHaveText("Couldn't send the email right now. Try again in a minute.");
+	await expect(page.getByRole('heading', { name: 'Check your email' })).toHaveCount(0);
+	expect(fake.resets).toHaveLength(1);
 });
