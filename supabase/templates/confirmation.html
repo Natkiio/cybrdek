@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<!-- Sign-up confirmation email (#206). Supabase fills in {{ .ConfirmationURL }}.
+     Email clients ignore <style> and CSS variables, so styles are inline and the
+     colours are copied from src/app.css (--bg-0, --bg-2, --red, --label, --muted). -->
+<body style="margin:0;padding:0;background:#050505;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#050505;">
+<tr><td align="center" style="padding:32px 16px;">
+	<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;background:#121213;border:1px solid #3a3a3a;">
+	<tr><td style="padding:28px 24px;font-family:Menlo,Consolas,'Courier New',monospace;color:#c8c8c8;font-size:15px;line-height:1.5;">
+		<p style="margin:0 0 20px;color:#ff1f4b;letter-spacing:2px;font-size:13px;">CYBRDEK://</p>
+		<h1 style="margin:0 0 12px;color:#ffffff;font-size:20px;font-weight:normal;letter-spacing:1px;">Confirm your email</h1>
+		<p style="margin:0 0 24px;">Someone signed up to Cybrdek with this email. If it was you, confirm it to finish creating your account:</p>
+		<p style="margin:0 0 24px;">
+			<a href="{{ .ConfirmationURL }}" style="display:inline-block;padding:12px 20px;background:#ff1f4b;color:#120206;text-decoration:none;letter-spacing:1px;">CONFIRM MY EMAIL</a>
+		</p>
+		<p style="margin:0 0 8px;color:#8a8a8a;font-size:13px;">The link works once, for an hour. If you didn't sign up, ignore this email and no account is made.</p>
+		<p style="margin:0;color:#8a8a8a;font-size:13px;word-break:break-all;">Button not working? Paste this into your browser:<br><a href="{{ .ConfirmationURL }}" style="color:#c8c8c8;">{{ .ConfirmationURL }}</a></p>
+	</td></tr>
+	</table>
+</td></tr>
+</table>
+</body>
+</html>

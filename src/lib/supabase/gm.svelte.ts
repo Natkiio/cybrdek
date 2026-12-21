@@ -128,21 +128,56 @@ function friendly(error: { code?: string; message: string } | null): string | nu
 	if (!error) return null;
 	if (error.code === 'invalid_credentials') return 'Wrong email or password.';
 	if (error.code === 'user_already_exists') return 'That email already has an account. Sign in instead.';
+	if (error.code === 'email_not_confirmed') return 'Confirm your email first. Check your inbox, or send the link again.';
 	if (error.code === 'same_password') return "That's your current password. Choose a new one.";
 	if (error.code === 'weak_password') return 'That password is too weak. Use at least 8 characters.';
 	return error.message;
 }
 
-/** Sign in with a password. Returns a readable error, or null. */
-export async function signIn(email: string, password: string): Promise<string | null> {
+/** Sign in with a password. Returns a readable error, or null. `unconfirmed` is
+ *  true when the account exists but its email isn't confirmed yet (#206). */
+export async function signIn(email: string, password: string): Promise<{ error: string | null; unconfirmed: boolean }> {
 	const { error } = await supabase().auth.signInWithPassword({ email: email.trim(), password });
-	return friendly(error);
+	return { error: friendly(error), unconfirmed: error?.code === 'email_not_confirmed' };
 }
 
-/** Create an account. Email confirmation is off, so this signs in straight away. */
-export async function signUp(email: string, password: string): Promise<string | null> {
-	const { error } = await supabase().auth.signUp({ email: email.trim(), password });
-	return friendly(error);
+/** Where a confirmation link brings you back to: the invite you started from,
+ *  so it still joins once you're confirmed, or Home. */
+function confirmReturn(returnPath: string) {
+	return `${location.origin}${returnPath}`;
+}
+
+/** Create an account. With email confirmation on, there's no session until the
+ *  link in the email is opened: `needsConfirm` says so (#206). Supabase also
+ *  answers this way for an address that already has an account, so the screen
+ *  that follows must not claim the account is new. */
+export async function signUp(
+	email: string,
+	password: string,
+	returnPath = '/'
+): Promise<{ error: string | null; needsConfirm: boolean }> {
+	const { data, error } = await supabase().auth.signUp({
+		email: email.trim(),
+		password,
+		options: { emailRedirectTo: confirmReturn(returnPath) }
+	});
+	if (error) return { error: friendly(error), needsConfirm: false };
+	return { error: null, needsConfirm: !data.session };
+}
+
+/** Send the sign-up confirmation email again. Same rules as the reset email:
+ *  one message for any failure, whatever the account. */
+export async function resendConfirmation(email: string, returnPath = '/'): Promise<string | null> {
+	try {
+		const { error } = await supabase().auth.resend({
+			type: 'signup',
+			email: email.trim(),
+			options: { emailRedirectTo: confirmReturn(returnPath) }
+		});
+		return error ? SEND_FAILED : null;
+	} catch {
+		return SEND_FAILED;
+	}
 }
 
 /** Email a password-reset link that comes back to /account/reset.
