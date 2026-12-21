@@ -468,6 +468,16 @@ test('the resend offer belongs to the address that was refused, and each address
 	await expect(page.getByText('Sent again.')).toBeVisible();
 	await expect(page.getByRole('button', { name: /^Send it again \(\d+s\)$/ })).toBeDisabled();
 
+	// Logging in as A again during its wait: the offer shows the countdown, no second send.
+	await page.getByRole('button', { name: '← Back to log in' }).click();
+	await fill(page, 'a@example.com', 'pass-a');
+	await page.getByRole('button', { name: 'LOG IN', exact: true }).click();
+	await page.getByRole('button', { name: 'Send the confirmation email again' }).click();
+	await expect(page.getByRole('status')).toContainText('If a@example.com is new here');
+	await expect(page.getByRole('button', { name: /^Send it again \(\d+s\)$/ })).toBeDisabled();
+	await expect(page.getByText('Sent again.')).toHaveCount(0);
+	expect(fake.resends!.map((r) => r.email)).toEqual(['a@example.com']);
+
 	// A's wait doesn't hold up B.
 	await page.getByRole('button', { name: '← Back to log in' }).click();
 	await fill(page, 'b@example.com', 'pass-b');

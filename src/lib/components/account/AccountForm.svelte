@@ -80,6 +80,14 @@
 	async function confirmFromSignIn() {
 		const address = unconfirmedFor;
 		if (busy || !address) return;
+		// Still waiting from an earlier send: show that screen and its countdown
+		// rather than sending again.
+		now = Date.now();
+		if ((resendAt[address] ?? 0) > now) {
+			sentTo = address;
+			switchTo('confirm');
+			return;
+		}
 		if (await sendConfirmation(address, 'sign-in')) {
 			sentTo = address;
 			switchTo('confirm');
