@@ -144,7 +144,7 @@
 </p>
 
 {#if notice}<p class="notice" role="status">{notice}</p>{/if}
-<p><a class="action-link" href="/rules/net">NET RULES →</a></p>
+<p><a class="action-link" href="/rules/net">NET RULES →</a>{#if signedIn} · <a class="action-link" href="/net/table">TABLE VIEW →</a>{/if}</p>
 
 <label class="arch">
 	<span>ARCHITECTURE</span>

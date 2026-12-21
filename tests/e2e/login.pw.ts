@@ -1,14 +1,19 @@
-import { test, expect, type Page, type Route } from '@playwright/test';
+import { test, expect, type Locator, type Page, type Route } from '@playwright/test';
 
-// Password login. Supabase is faked, so this checks the app's side: what it
-// sends and where it takes you. No email is involved for players (#65).
+// Password login, and asking for a reset email. Supabase is faked, so this
+// checks the app's side: what it sends and where it takes you.
 const MINE = 'c0000000-0000-4000-8000-000000000002';
 
 interface Fake {
 	accounts: Record<string, string>;
 	joined: string[];
 	passwords: string[];
-	magicLinks: number;
+	// Reset-email requests: the address and where the link should return to.
+	resets: { email: string; redirectTo: string }[];
+	// When set, the reset request fails with this HTTP status (e.g. 429).
+	resetStatus?: number;
+	// When set, the reset request waits for this before answering.
+	resetGate?: Promise<void>;
 }
 
 const session = (email: string) => {
@@ -37,9 +42,11 @@ async function fakeSupabase(page: Page, fake: Fake) {
 			fake.passwords.push(body.password);
 			return json(session('gm@example.com').user);
 		}
-		if (path.endsWith('/auth/v1/otp')) {
-			fake.magicLinks++;
-			return json({});
+		if (path.endsWith('/auth/v1/recover')) {
+			fake.resets.push({ email: body.email, redirectTo: new URL(req.url()).searchParams.get('redirect_to') ?? '' });
+			await fake.resetGate;
+			if (fake.resetStatus) return fail('over_email_send_rate_limit', 'email rate limit exceeded', fake.resetStatus);
+			return json({}); // the same for every address, account or not
 		}
 		if (path.endsWith('/rpc/is_campaign_gm')) return json(false);
 		if (path.endsWith('/rpc/join_campaign')) {
@@ -51,7 +58,7 @@ async function fakeSupabase(page: Page, fake: Fake) {
 	});
 }
 
-const fresh = (accounts: Record<string, string> = {}): Fake => ({ accounts, joined: [], passwords: [], magicLinks: 0 });
+const fresh = (accounts: Record<string, string> = {}): Fake => ({ accounts, joined: [], passwords: [], resets: [] });
 
 async function fill(page: Page, email: string, password: string) {
 	await page.getByLabel('Email').fill(email);
@@ -62,8 +69,7 @@ test('a new player creates an account from an invite and joins, with no email', 
 	const fake = fresh();
 	await fakeSupabase(page, fake);
 	await page.goto('/join/abc123');
-	await expect(page.getByRole('button', { name: /email me a link/i })).toHaveCount(0);
-	await page.getByRole('button', { name: 'Create an account' }).click();
+	await page.getByRole('tab', { name: 'CREATE ACCOUNT' }).click();
 	await fill(page, 'player@example.com', 'long-enough');
 	await page.getByRole('button', { name: 'CREATE ACCOUNT' }).click();
 
@@ -73,7 +79,6 @@ test('a new player creates an account from an invite and joins, with no email', 
 	await expect(page.getByRole('link', { name: 'CAMPAIGN: Friend Game' })).toBeVisible();
 	expect(fake.accounts['player@example.com']).toBe('long-enough');
 	expect(fake.joined).toEqual(['abc123']);
-	expect(fake.magicLinks).toBe(0);
 });
 
 test('a returning player signs in; a wrong password says so and joins nothing', async ({ page }) => {
@@ -81,12 +86,12 @@ test('a returning player signs in; a wrong password says so and joins nothing', 
 	await fakeSupabase(page, fake);
 	await page.goto('/join/abc123');
 	await fill(page, 'player@example.com', 'wrong-password');
-	await page.getByRole('button', { name: 'SIGN IN', exact: true }).click();
+	await page.getByRole('button', { name: 'LOG IN', exact: true }).click();
 	await expect(page.getByRole('alert')).toHaveText('Wrong email or password.');
 	expect(fake.joined).toEqual([]);
 
 	await fill(page, 'player@example.com', 'right-password');
-	await page.getByRole('button', { name: 'SIGN IN', exact: true }).click();
+	await page.getByRole('button', { name: 'LOG IN', exact: true }).click();
 	await expect(page.getByLabel('Campaign display name')).toHaveValue('');
 	await page.getByRole('button', { name: 'SKIP FOR NOW' }).click();
 	await expect(page).toHaveURL(/\/campaigns$/);
@@ -96,38 +101,36 @@ test('a returning player signs in; a wrong password says so and joins nothing', 
 test('an email that already has an account is told to sign in', async ({ page }) => {
 	await fakeSupabase(page, fresh({ 'player@example.com': 'right-password' }));
 	await page.goto('/account');
-	await page.getByRole('button', { name: 'Create an account' }).click();
+	await page.getByRole('tab', { name: 'CREATE ACCOUNT' }).click();
 	await fill(page, 'player@example.com', 'another-password');
 	await page.getByRole('button', { name: 'CREATE ACCOUNT' }).click();
 	await expect(page.getByRole('alert')).toContainText('already has an account');
 });
 
-test('the GM keeps the email link, then can set a password', async ({ page }) => {
+test('there is no magic-link button, and a signed-in player can change their password', async ({ page }) => {
 	const fake = fresh({ 'gm@example.com': 'old-password' });
 	await fakeSupabase(page, fake);
 	await page.goto('/account');
-	await page.getByLabel('Email').fill('gm@example.com');
-	await page.getByRole('button', { name: 'Admin: email me a link' }).click();
-	await expect(page.getByText('Link sent.')).toBeVisible();
-	expect(fake.magicLinks).toBe(1);
+	await expect(page.getByRole('button', { name: /email me a link/i })).toHaveCount(0);
 
 	await fill(page, 'gm@example.com', 'old-password');
-	await page.getByRole('button', { name: 'SIGN IN', exact: true }).click();
+	await page.getByRole('button', { name: 'LOG IN', exact: true }).click();
 	await page.getByLabel('New password').fill('a-new-password');
 	await page.getByRole('button', { name: 'SET PASSWORD' }).click();
 	await expect(page.getByText('Password saved.')).toBeVisible();
 	expect(fake.passwords).toEqual(['a-new-password']);
 });
 
-test('signed out, home offers one account; CREATE ACCOUNT opens the welcome page ready to sign up (#109)', async ({ page }) => {
+test('signed out, home opens on the splash; CREATE ACCOUNT opens the login page on its sign-up tab (#109, #192, #206)', async ({ page }) => {
 	const fake = fresh();
 	await fakeSupabase(page, fake);
 	await page.goto('/');
-	await expect(page.getByRole('heading', { name: 'NEW HERE?' })).toBeVisible();
-	await page.getByRole('link', { name: 'CREATE ACCOUNT' }).click();
+	const splash = page.getByRole('region', { name: /Characters, and Campaigns in one Place/ });
+	await expect(splash).toBeVisible();
+	await splash.getByRole('link', { name: 'CREATE ACCOUNT' }).click();
 	await expect(page).toHaveURL(/\/account\?new$/);
-	await expect(page.getByRole('heading', { name: 'WELCOME TO CYBRDEK' })).toBeVisible();
-	await expect(page.getByPlaceholder('Choose a password (8+ characters)')).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible();
+	await expect(page.getByRole('tab', { name: 'CREATE ACCOUNT' })).toHaveAttribute('aria-selected', 'true');
 	await fill(page, 'new@example.com', 'long-enough');
 	await page.getByRole('button', { name: 'CREATE ACCOUNT' }).click();
 
@@ -136,7 +139,8 @@ test('signed out, home offers one account; CREATE ACCOUNT opens the welcome page
 	await expect(page.getByText('Signed in as')).toBeVisible();
 	await expect(page.getByText(/not in it/)).toBeVisible();
 	await page.goto('/');
-	await expect(page.getByRole('heading', { name: 'NEW HERE?' })).toHaveCount(0);
+	await expect(page.getByRole('heading', { name: 'Home' })).toBeAttached();
+	await expect(page.getByRole('region', { name: /Characters, and Campaigns in one Place/ })).toHaveCount(0);
 	expect(fake.accounts['new@example.com']).toBe('long-enough');
 });
 
@@ -144,5 +148,195 @@ test('old /gm links still work: they land on the account page with the rest of t
 	await fakeSupabase(page, fresh());
 	await page.goto('/gm?from=old#section');
 	await expect(page).toHaveURL(/\/account\?from=old#section$/);
-	await expect(page.getByRole('heading', { name: 'WELCOME TO CYBRDEK' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Log in' })).toBeVisible();
+});
+
+// The login page on the moon backdrop (#206).
+test('the login page sits on the moon: tabs follow the splash buttons, arrow keys and the reset link', async ({ page }) => {
+	await fakeSupabase(page, fresh());
+	await page.goto('/');
+	await page.getByRole('region', { name: /Characters, and Campaigns in one Place/ }).getByRole('link', { name: 'LOG IN' }).click();
+	await expect(page).toHaveURL(/\/account$/);
+	await expect(page).toHaveTitle('LOG IN // CYBRDEK');
+	const login = page.getByRole('region', { name: 'Log in' });
+	await expect(login.getByRole('img', { name: /moon/ })).toBeVisible();
+	await expect(login.getByRole('tab', { name: 'LOG IN' })).toHaveAttribute('aria-selected', 'true');
+	await expect(login.getByRole('tabpanel', { name: 'LOG IN' })).toBeVisible();
+
+	// Arrow keys move between the tabs, and focus goes with them.
+	await login.getByRole('tab', { name: 'LOG IN' }).focus();
+	await page.keyboard.press('ArrowRight');
+	// (The region is named after the title, so it's "Create your account" now.)
+	await expect(page.getByRole('tab', { name: 'CREATE ACCOUNT' })).toBeFocused();
+	await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible();
+	await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('autocomplete', 'new-password');
+	await page.keyboard.press('ArrowLeft');
+	await expect(page.getByRole('heading', { name: 'Log in' })).toBeVisible();
+
+	// Forgot password: no tabs, just the email, and a way back.
+	await page.getByRole('button', { name: 'Forgot password?' }).click();
+	await expect(page.getByRole('heading', { name: 'Reset your password' })).toBeVisible();
+	await expect(page.getByRole('tablist')).toHaveCount(0);
+	await expect(page.getByLabel('Email')).toBeVisible();
+	await expect(page.getByLabel('Password', { exact: true })).toHaveCount(0);
+	await page.getByRole('button', { name: '← Back to log in' }).click();
+	await expect(page.getByRole('tab', { name: 'LOG IN' })).toHaveAttribute('aria-selected', 'true');
+
+	// The notice rides inside the page; the footer's copy stays hidden.
+	await expect(page.getByRole('region', { name: 'Log in' }).getByRole('link', { name: 'Homebrew Content Policy' })).toBeVisible();
+	await expect(page.locator('footer')).toBeHidden();
+});
+
+test('a wrong password marks the fields and the readout says DENIED', async ({ page }) => {
+	await fakeSupabase(page, fresh({ 'player@example.com': 'right-password' }));
+	await page.goto('/account');
+	const readout = page.locator('.readout');
+	await expect(readout).toContainText('AUTH REQUEST');
+	await expect(readout).not.toContainText('DENIED');
+	await fill(page, 'player@example.com', 'wrong-password');
+	await page.getByRole('button', { name: 'LOG IN', exact: true }).click();
+	await expect(page.getByRole('alert')).toHaveText('Wrong email or password.');
+	await expect(readout).toContainText('DENIED');
+	await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('aria-invalid', 'true');
+
+	// Switching tabs clears it.
+	await page.getByRole('tab', { name: 'CREATE ACCOUNT' }).click();
+	await expect(readout).not.toContainText('DENIED');
+	await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+for (const [name, size] of [
+	['phone', { width: 390, height: 844 }],
+	['short landscape phone', { width: 844, height: 390 }]
+] as const) {
+	test(`on a ${name} every control is reachable and nothing is cut off`, async ({ page }) => {
+		await page.setViewportSize(size);
+		await fakeSupabase(page, fresh());
+		await page.goto('/account');
+		const overflowX = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+		expect(overflowX).toBeLessThanOrEqual(0);
+		// When the panel needs more room than the screen, the page scrolls rather
+		// than clipping it: each control can be scrolled to and seen whole.
+		const reachable = async (controls: Locator[]) => {
+			for (const control of controls) {
+				await control.scrollIntoViewIfNeeded();
+				await expect(control).toBeInViewport({ ratio: 0.95 }); // allows sub-pixel rounding
+			}
+		};
+		const notice = page.getByRole('link', { name: 'Homebrew Content Policy' });
+		await reachable([
+			page.getByRole('tab', { name: 'CREATE ACCOUNT' }),
+			page.getByLabel('Email'),
+			page.getByLabel('Password', { exact: true }),
+			page.getByRole('button', { name: 'LOG IN', exact: true }),
+			page.getByRole('button', { name: 'Forgot password?' }),
+			notice
+		]);
+		// CREATE ACCOUNT and the reset form carry more text; check them too, and
+		// with the text enlarged to 150%.
+		await page.getByRole('tab', { name: 'CREATE ACCOUNT' }).click();
+		await page.addStyleTag({ content: 'html { font-size: 150% !important; }' });
+		await reachable([page.getByLabel('Password', { exact: true }), page.getByRole('button', { name: 'CREATE ACCOUNT', exact: true }), notice]);
+		await page.getByRole('tab', { name: 'LOG IN' }).click();
+		await page.getByRole('button', { name: 'Forgot password?' }).click();
+		await reachable([page.getByLabel('Email'), page.getByRole('button', { name: 'SEND RESET LINK' }), page.getByRole('button', { name: '← Back to log in' }), notice]);
+		// Nothing in the login page runs off the side. (The shared top bar is
+		// left out: at 150% its menu button overflows on every page, which the
+		// nav rethink will deal with.)
+		const wide = await page.evaluate(() =>
+			[...document.querySelectorAll('.moon-stage .panel *')].filter((el) => el.getBoundingClientRect().right > innerWidth + 0.5).length
+		);
+		expect(wide).toBe(0);
+	});
+}
+
+test('Back and Forward between the two tabs start the form clean', async ({ page }) => {
+	await fakeSupabase(page, fresh({ 'player@example.com': 'right-password' }));
+	await page.goto('/account');
+	await fill(page, 'player@example.com', 'wrong-password');
+	await page.getByRole('button', { name: 'LOG IN', exact: true }).click();
+	await expect(page.locator('.readout')).toContainText('DENIED');
+	await page.goto('/account?new');
+	await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible();
+	await page.goBack();
+	await expect(page.getByRole('heading', { name: 'Log in' })).toBeVisible();
+	await page.goForward();
+	await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible();
+	await expect(page.locator('.readout')).not.toContainText('DENIED');
+	await expect(page.getByRole('alert')).toHaveCount(0);
+	await expect(page.getByLabel('Password', { exact: true })).toHaveValue('');
+});
+
+test('a cold load of /account?new never flashes the footer or the old panel', async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await fakeSupabase(page, fresh());
+	await page.addInitScript(() => {
+		const w = window as unknown as { __flash: string[] };
+		w.__flash = [];
+		const look = () => {
+			const at = `@${Math.round(performance.now())}ms`;
+			if (document.body?.textContent?.includes('CHECKING')) w.__flash.push(`checking ${at}`);
+			// Before the stylesheets load the browser paints nothing, so only check after.
+			const footer = document.querySelector('.shell > footer');
+			if (footer && document.styleSheets.length && getComputedStyle(footer).display !== 'none') w.__flash.push(`footer ${at}`);
+		};
+		new MutationObserver(look).observe(document, { childList: true, subtree: true });
+	});
+	for (let load = 0; load < 3; load++) {
+		if (load) await page.reload();
+		else await page.goto('/account?new');
+		await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible();
+		expect(await page.evaluate(() => (window as unknown as { __flash: string[] }).__flash)).toEqual([]);
+	}
+});
+
+test('Forgot sends one reset request that comes back to /account/reset, and says the same for any address', async ({ page }) => {
+	const fake = fresh({ 'player@example.com': 'right-password' });
+	await fakeSupabase(page, fake);
+	for (const email of ['player@example.com', 'nobody@example.com']) {
+		await page.goto('/account');
+		await page.getByRole('button', { name: 'Forgot password?' }).click();
+		await page.getByLabel('Email').fill(email);
+		await page.getByRole('button', { name: 'SEND RESET LINK' }).click();
+		await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
+		await expect(page.getByRole('status')).toHaveText(`If ${email} has an account, a reset link is on its way. It works once, for an hour.`);
+		await expect(page.locator('.readout')).toContainText('RESET LINK');
+	}
+	expect(fake.resets.map((r) => r.email)).toEqual(['player@example.com', 'nobody@example.com']);
+	for (const reset of fake.resets) expect(new URL(reset.redirectTo).pathname).toBe('/account/reset');
+
+	// Back to log in, and Try again returns to the Forgot form.
+	await page.getByRole('button', { name: 'Try again' }).click();
+	await expect(page.getByRole('button', { name: 'SEND RESET LINK' })).toBeVisible();
+	await page.getByRole('button', { name: '← Back to log in' }).click();
+	await expect(page.getByRole('tab', { name: 'LOG IN' })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('a failed reset request says to try again, without claiming the email was sent', async ({ page }) => {
+	const fake = fresh();
+	fake.resetStatus = 429;
+	await fakeSupabase(page, fake);
+	await page.goto('/account?forgot');
+	await expect(page.getByRole('heading', { name: 'Reset your password' })).toBeVisible();
+	await page.getByLabel('Email').fill('player@example.com');
+	await page.getByRole('button', { name: 'SEND RESET LINK' }).click();
+	await expect(page.getByRole('alert')).toHaveText("Couldn't send the email right now. Try again in a minute.");
+	await expect(page.getByRole('heading', { name: 'Check your email' })).toHaveCount(0);
+	expect(fake.resets).toHaveLength(1);
+});
+
+test('while a reset is sending, the address and Back are locked, and Sent names the address that was sent', async ({ page }) => {
+	let release = () => {};
+	const fake = fresh();
+	fake.resetGate = new Promise((resolve) => (release = resolve));
+	await fakeSupabase(page, fake);
+	await page.goto('/account?forgot');
+	await page.getByLabel('Email').fill('first@example.com');
+	await page.getByRole('button', { name: 'SEND RESET LINK' }).click();
+	await expect(page.getByLabel('Email')).toHaveAttribute('readonly', '');
+	await expect(page.getByRole('button', { name: '← Back to log in' })).toBeDisabled();
+	await expect(page.getByRole('button', { name: 'SEND RESET LINK' })).toBeDisabled();
+	release();
+	await expect(page.getByRole('status')).toContainText('If first@example.com has an account');
+	expect(fake.resets.map((r) => r.email)).toEqual(['first@example.com']);
 });

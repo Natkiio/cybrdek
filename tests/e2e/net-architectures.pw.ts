@@ -346,3 +346,36 @@ test('long Architecture, floor and entry names stay inside the phone and laptop 
 		await page.getByRole('button', { name: 'CANCEL EDIT', exact: true }).click();
 	}
 });
+
+for (const width of [390, 1280]) {
+	test(`GM draws and reopens a fork at ${width}px; player projection has no hidden branch`, async ({ page }) => {
+		await connect(page.context(), GM);
+		await page.setViewportSize({ width, height: 900 });
+		await open(page);
+		await page.getByRole('button', { name: 'NEW ARCHITECTURE' }).click();
+		await page.getByLabel('Architecture name').fill('Branch relay');
+		for (const label of ['Entry', 'Visible left', 'Hidden right']) {
+			await page.getByRole('button', { name: 'ADD FLOOR' }).click();
+			await page.getByRole('region', { name: `Edit floor ${['Entry', 'Visible left', 'Hidden right'].indexOf(label) + 1}` }).getByLabel('Floor label').fill(label);
+		}
+		await page.getByRole('region', { name: 'Edit floor 1' }).getByLabel('Reveal this floor to members when saved').check();
+		await page.getByRole('region', { name: 'Edit floor 2' }).getByLabel('Reveal this floor to members when saved').check();
+		const graph = page.getByRole('region', { name: 'Branch graph editor' });
+		await graph.getByRole('button', { name: 'REMOVE CONNECTION: Visible left to Hidden right' }).click();
+		await graph.getByLabel('From floor').selectOption({ label: 'Entry' });
+		await graph.getByLabel('To floor').selectOption({ label: 'Hidden right' });
+		await graph.getByRole('button', { name: 'CONNECT FLOORS' }).click();
+		await expect(graph.getByRole('list', { name: 'Connections' }).getByRole('listitem')).toHaveCount(2);
+		await expect(graph.getByRole('img', { name: /Graph preview/ })).toBeVisible();
+		expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+		await page.getByRole('button', { name: 'SAVE ARCHITECTURE' }).click();
+		await expect(page.getByRole('button', { name: 'EDIT ARCHITECTURE' })).toBeVisible();
+		const player = await rpc(PLAYER, 'select public.campaign_net_architectures($1) as v', [CAMPAIGN]);
+		expect(JSON.stringify(player.data)).not.toMatch(/Hidden right|connections|entranceId/);
+		await page.reload();
+		await page.getByRole('button', { name: 'EDIT ARCHITECTURE' }).click();
+		const reopened = page.getByRole('region', { name: 'Branch graph editor' });
+		await expect(reopened.getByRole('button', { name: 'REMOVE CONNECTION: Entry to Visible left' })).toBeVisible();
+		await expect(reopened.getByRole('button', { name: 'REMOVE CONNECTION: Entry to Hidden right' })).toBeVisible();
+	});
+}
