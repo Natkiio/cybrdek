@@ -21,6 +21,9 @@ interface Fake {
 	// Sign-up and resend requests, with where their link returns to.
 	signups?: { email: string; redirectTo: string }[];
 	resends?: { email: string; type: string; redirectTo: string }[];
+	// When set, a resend waits for this, then fails with resendStatus if that's set.
+	resendGate?: Promise<void>;
+	resendStatus?: number;
 }
 
 const session = (email: string) => {
@@ -53,6 +56,8 @@ async function fakeSupabase(page: Page, fake: Fake) {
 		}
 		if (path.endsWith('/auth/v1/resend')) {
 			fake.resends?.push({ email: body.email, type: body.type, redirectTo });
+			await fake.resendGate;
+			if (fake.resendStatus) return fail('over_email_send_rate_limit', 'email rate limit exceeded', fake.resendStatus);
 			return json({});
 		}
 		if (path.endsWith('/auth/v1/token')) {
@@ -123,13 +128,18 @@ test('a returning player signs in; a wrong password says so and joins nothing', 
 	expect(fake.joined).toEqual(['abc123']);
 });
 
-test('an email that already has an account is told to sign in', async ({ page }) => {
-	await fakeSupabase(page, fresh({ 'player@example.com': 'right-password' }));
+test("signing up with an address that has an account doesn't say so", async ({ page }) => {
+	// Supabase may answer "already registered": the screen stays neutral anyway.
+	const fake = fresh({ 'player@example.com': 'right-password' });
+	await fakeSupabase(page, fake);
 	await page.goto('/account');
 	await page.getByRole('tab', { name: 'CREATE ACCOUNT' }).click();
 	await fill(page, 'player@example.com', 'another-password');
 	await page.getByRole('button', { name: 'CREATE ACCOUNT' }).click();
-	await expect(page.getByRole('alert')).toContainText('already has an account');
+	await expect(page.getByRole('heading', { name: 'Confirm your email' })).toBeVisible();
+	await expect(page.getByRole('status')).toContainText('If player@example.com is new here');
+	await expect(page.getByText('already has an account')).toHaveCount(0);
+	expect(fake.accounts['player@example.com']).toBe('right-password');
 });
 
 test('there is no magic-link button, and a signed-in player can change their password', async ({ page }) => {
@@ -381,7 +391,7 @@ test('with confirmation on, signing up asks you to confirm your email and waits 
 	await fill(page, 'new@example.com', 'long-enough');
 	await page.getByRole('button', { name: 'CREATE ACCOUNT' }).click();
 	await expect(page.getByRole('heading', { name: 'Confirm your email' })).toBeVisible();
-	await expect(page.getByRole('status')).toHaveText('We sent a confirmation link to new@example.com. Open it to finish signing up.');
+	await expect(page.getByRole('status')).toHaveText('If new@example.com is new here, a confirmation link is on its way. Open it to finish signing up.');
 	await expect(page.locator('.readout')).toContainText('AWAITING CONFIRMATION');
 	await expect(page.getByRole('tablist')).toHaveCount(0);
 	// Not signed in yet, and the link comes back Home.
@@ -400,7 +410,7 @@ test('from an invite, the confirmation link comes back to the invite, which then
 	await page.getByRole('tab', { name: 'CREATE ACCOUNT' }).click();
 	await fill(page, 'player@example.com', 'long-enough');
 	await page.getByRole('button', { name: 'CREATE ACCOUNT' }).click();
-	await expect(page.getByRole('status')).toContainText('We sent a confirmation link to player@example.com');
+	await expect(page.getByRole('status')).toContainText('If player@example.com is new here');
 	expect(fake.joined).toEqual([]);
 	expect(new URL(fake.signups![0].redirectTo).pathname).toBe('/join/abc123');
 
@@ -438,4 +448,63 @@ test('signing up again with an address that has an account gives the same neutra
 	await expect(page.getByRole('heading', { name: 'Confirm your email' })).toBeVisible();
 	await expect(page.getByText('Already have an account with this email? Log in instead.', { exact: false })).toBeVisible();
 	expect(fake.accounts['player@example.com']).toBe('right-password');
+});
+
+test('the resend offer belongs to the address that was refused, and each address waits on its own', async ({ page }) => {
+	const fake = confirming({ 'a@example.com': 'pass-a', 'b@example.com': 'pass-b' }, ['a@example.com', 'b@example.com']);
+	await fakeSupabase(page, fake);
+	await page.goto('/account');
+	await fill(page, 'a@example.com', 'pass-a');
+	await page.getByRole('button', { name: 'LOG IN', exact: true }).click();
+	const offer = page.getByRole('button', { name: 'Send the confirmation email again' });
+	await expect(offer).toBeVisible();
+	// Editing the address withdraws the offer.
+	await page.getByLabel('Email').fill('b@example.com');
+	await expect(offer).toHaveCount(0);
+	await page.getByLabel('Email').fill('a@example.com');
+	await expect(offer).toBeVisible();
+	await offer.click();
+	await expect(page.getByRole('status')).toContainText('If a@example.com is new here');
+	await expect(page.getByText('Sent again.')).toBeVisible();
+	await expect(page.getByRole('button', { name: /^Send it again \(\d+s\)$/ })).toBeDisabled();
+
+	// A's wait doesn't hold up B.
+	await page.getByRole('button', { name: '← Back to log in' }).click();
+	await fill(page, 'b@example.com', 'pass-b');
+	await page.getByRole('button', { name: 'LOG IN', exact: true }).click();
+	await page.getByRole('button', { name: 'Send the confirmation email again' }).click();
+	await expect(page.getByRole('status')).toContainText('If b@example.com is new here');
+	expect(fake.resends!.map((r) => r.email)).toEqual(['a@example.com', 'b@example.com']);
+});
+
+test('a resend that fails after you moved on leaves no error behind', async ({ page }) => {
+	let release = () => {};
+	const fake = confirming({ 'late@example.com': 'right-password' }, ['late@example.com']);
+	fake.resendGate = new Promise((resolve) => (release = resolve));
+	fake.resendStatus = 429;
+	await fakeSupabase(page, fake);
+	await page.goto('/account');
+	await fill(page, 'late@example.com', 'right-password');
+	await page.getByRole('button', { name: 'LOG IN', exact: true }).click();
+	await page.getByRole('button', { name: 'Send the confirmation email again' }).click();
+	await expect(page.getByRole('button', { name: 'Send the confirmation email again' })).toBeDisabled();
+	await page.getByRole('tab', { name: 'CREATE ACCOUNT' }).click();
+	release();
+	await expect.poll(() => fake.resends!.length).toBe(1);
+	await page.waitForTimeout(300); // let the late reply land
+	await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible();
+	await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('a resend that fails stays on the login screen and says so', async ({ page }) => {
+	const fake = confirming({ 'late@example.com': 'right-password' }, ['late@example.com']);
+	fake.resendStatus = 429;
+	await fakeSupabase(page, fake);
+	await page.goto('/account');
+	await fill(page, 'late@example.com', 'right-password');
+	await page.getByRole('button', { name: 'LOG IN', exact: true }).click();
+	await page.getByRole('button', { name: 'Send the confirmation email again' }).click();
+	await expect(page.getByRole('alert')).toHaveText("Couldn't send the email right now. Try again in a minute.");
+	await expect(page.getByRole('heading', { name: 'Log in' })).toBeVisible();
+	await expect(page.getByText('is new here')).toHaveCount(0);
 });

@@ -127,7 +127,6 @@ async function refreshGm(mine: number) {
 function friendly(error: { code?: string; message: string } | null): string | null {
 	if (!error) return null;
 	if (error.code === 'invalid_credentials') return 'Wrong email or password.';
-	if (error.code === 'user_already_exists') return 'That email already has an account. Sign in instead.';
 	if (error.code === 'email_not_confirmed') return 'Confirm your email first. Check your inbox, or send the link again.';
 	if (error.code === 'same_password') return "That's your current password. Choose a new one.";
 	if (error.code === 'weak_password') return 'That password is too weak. Use at least 8 characters.';
@@ -161,6 +160,9 @@ export async function signUp(
 		password,
 		options: { emailRedirectTo: confirmReturn(returnPath) }
 	});
+	// "Already has an account" gets the same neutral screen as a new address, so
+	// sign-up never tells anyone which addresses have accounts.
+	if (error?.code === 'user_already_exists') return { error: null, needsConfirm: true };
 	if (error) return { error: friendly(error), needsConfirm: false };
 	return { error: null, needsConfirm: !data.session };
 }
