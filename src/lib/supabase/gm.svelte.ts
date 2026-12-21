@@ -21,8 +21,47 @@ export const gm = $state({
 	session: false,
 	email: null as string | null,
 	userId: null as string | null,
-	isGm: false
+	isGm: false,
+	// True while this tab holds a password-reset session for the signed-in
+	// account: the reset email's link signed them in, and they haven't chosen a
+	// new password yet (#206). Only guides the UI: the link's session is a real
+	// sign-in either way.
+	recovering: false
 });
+
+// Which account opened a reset link in this tab. sessionStorage, so it survives
+// a reload of /account/reset (and the account-change reload below) but not the tab.
+const RECOVERY_KEY = 'cybrdek.recovery';
+
+function readRecovery(): string | null {
+	try {
+		return sessionStorage.getItem(RECOVERY_KEY);
+	} catch {
+		return null; // storage blocked: the reset page explains instead
+	}
+}
+
+function writeRecovery(userId: string | null) {
+	try {
+		if (userId) sessionStorage.setItem(RECOVERY_KEY, userId);
+		else sessionStorage.removeItem(RECOVERY_KEY);
+	} catch {
+		/* storage blocked */
+	}
+}
+
+// Did *this* page open from a reset link? Read once, as the module loads: before
+// the Supabase client exists, so before it reads and tidies the URL. Supabase
+// also broadcasts PASSWORD_RECOVERY to the other open tabs, and only this tab
+// should treat it as a reset.
+let openedFromResetLink =
+	typeof location !== 'undefined' && /(^|[#&])type=recovery(&|$)/.test(location.hash);
+
+/** The new password is saved (or the reset was abandoned): back to a normal session. */
+export function clearRecovery() {
+	writeRecovery(null);
+	gm.recovering = false;
+}
 
 const GM_CHECK_TIMEOUT_MS = 10000;
 
@@ -37,8 +76,17 @@ let pageUser: string | null | undefined;
 export function startGmSession() {
 	if (started) return;
 	started = true;
-	supabase().auth.onAuthStateChange((_event, session) => {
+	supabase().auth.onAuthStateChange((event, session) => {
 		const userId = session?.user.id ?? null;
+		// A reset link signs its account in and says so with this event, once.
+		// Note it before anything else, so the account-change reload below
+		// can't lose it, and only in the tab the link opened. Any other account
+		// (or signing out, here or in another tab) ends it.
+		if (event === 'PASSWORD_RECOVERY' && userId && openedFromResetLink) {
+			openedFromResetLink = false;
+			writeRecovery(userId);
+		} else if (readRecovery() !== userId) writeRecovery(null);
+		gm.recovering = !!userId && readRecovery() === userId;
 		// A private campaign's pages hold what this account was allowed to see,
 		// and gm.isGm can stay false from one player to the next. So when the
 		// account changes, here or in another tab, start every page clean.
@@ -76,19 +124,12 @@ async function refreshGm(mine: number) {
 	gm.ready = true;
 }
 
-/** Email a magic sign-in link that comes back to `path` (default /account). */
-export async function sendMagicLink(email: string, path = '/account'): Promise<string | null> {
-	const { error } = await supabase().auth.signInWithOtp({
-		email: email.trim(),
-		options: { emailRedirectTo: `${location.origin}${path}` }
-	});
-	return error ? error.message : null;
-}
-
 function friendly(error: { code?: string; message: string } | null): string | null {
 	if (!error) return null;
 	if (error.code === 'invalid_credentials') return 'Wrong email or password.';
 	if (error.code === 'user_already_exists') return 'That email already has an account. Sign in instead.';
+	if (error.code === 'same_password') return "That's your current password. Choose a new one.";
+	if (error.code === 'weak_password') return 'That password is too weak. Use at least 8 characters.';
 	return error.message;
 }
 
@@ -103,6 +144,24 @@ export async function signUp(email: string, password: string): Promise<string | 
 	const { error } = await supabase().auth.signUp({ email: email.trim(), password });
 	return friendly(error);
 }
+
+/** Email a password-reset link that comes back to /account/reset.
+ *  Supabase answers the same whether or not the address has an account, so a
+ *  null here only means "sent if it exists". Any error (too many requests,
+ *  email service down, offline) gets one message that doesn't depend on the
+ *  account either. */
+export async function requestPasswordReset(email: string): Promise<string | null> {
+	try {
+		const { error } = await supabase().auth.resetPasswordForEmail(email.trim(), {
+			redirectTo: `${location.origin}/account/reset`
+		});
+		return error ? SEND_FAILED : null;
+	} catch {
+		return SEND_FAILED;
+	}
+}
+
+const SEND_FAILED = "Couldn't send the email right now. Try again in a minute.";
 
 /** Set or change the signed-in account's password. */
 export async function changePassword(password: string): Promise<string | null> {

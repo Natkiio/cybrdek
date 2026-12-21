@@ -1,40 +1,46 @@
 <script module lang="ts">
-	export type AccountMode = 'sign-in' | 'create' | 'reset';
+	export type AccountMode = 'sign-in' | 'create' | 'forgot' | 'sent';
 </script>
 
 <script lang="ts">
-	// Log in, create an account, or reset a password with a GM's code. Used on
-	// the login page (#206) and the join page. LOG IN and CREATE ACCOUNT are tabs;
-	// the reset form has none, and links back.
+	// Log in, create an account, or ask for a password-reset email. Used on the
+	// login page (#206) and the join page. LOG IN and CREATE ACCOUNT are tabs;
+	// Forgot and its "check your email" screen have none, and link back.
 	import { untrack } from 'svelte';
-	import { sendMagicLink, signIn, signUp } from '#lib/supabase/gm.svelte.ts';
-	import { resetPassword } from '#lib/supabase/reset.ts';
+	import { requestPasswordReset, signIn, signUp } from '#lib/supabase/gm.svelte.ts';
 
-	// emailLink: the admin-only fallback. Supabase's built-in email can only reach
-	// the project's team, so players never see this option (#65).
 	// mode and denied are bindable so the login page can title itself and show
 	// its readout; the join page leaves them alone.
-	let {
-		emailLink = false,
-		mode = $bindable('sign-in'),
-		denied = $bindable(false)
-	}: { emailLink?: boolean; mode?: AccountMode; denied?: boolean } = $props();
+	let { mode = $bindable('sign-in'), denied = $bindable(false) }: { mode?: AccountMode; denied?: boolean } = $props();
 
 	// Unique per form, so the labels and tabs point at the right elements.
 	const id = $props.id();
 	const creating = $derived(mode === 'create');
+	const tabbed = $derived(mode === 'sign-in' || mode === 'create');
 	let email = $state('');
 	let password = $state('');
-	let code = $state('');
 	let busy = $state(false);
 	let error = $state('');
-	let sent = $state(false);
+	// The address a reset was sent for: kept with its request, so Sent names it
+	// even if the box changed meanwhile.
+	let sentTo = $state('');
 
 	async function submit(event: SubmitEvent) {
 		event.preventDefault();
 		busy = true;
-		if (mode === 'reset') error = (await resetPassword(email, code, password)) ?? '';
-		else error = (await (creating ? signUp : signIn)(email, password)) ?? '';
+		if (mode === 'forgot') {
+			const requested = email.trim();
+			const failed = await requestPasswordReset(requested);
+			busy = false;
+			if (mode !== 'forgot') return; // left Forgot while it was sending
+			error = failed ?? '';
+			if (!failed) {
+				sentTo = requested;
+				switchTo('sent');
+			}
+			return;
+		}
+		error = (await (creating ? signUp : signIn)(email, password)) ?? '';
 		denied = mode === 'sign-in' && !!error;
 		busy = false;
 	}
@@ -43,7 +49,7 @@
 		mode = next;
 	}
 
-	// Whatever changes the form (a tab, the reset link, or the page following the
+	// Whatever changes the form (a tab, the Forgot link, or the page following the
 	// URL on Back/Forward), start it clean: no old error, DENIED or password.
 	$effect(() => {
 		void mode;
@@ -62,21 +68,10 @@
 		switchTo(next);
 		document.getElementById(`${id}-tab-${next}`)?.focus();
 	}
-
-	async function sendLink() {
-		if (!email.trim()) {
-			error = 'Enter your email first.';
-			return;
-		}
-		busy = true;
-		error = (await sendMagicLink(email)) ?? '';
-		sent = !error;
-		busy = false;
-	}
 </script>
 
 <div class="account-form">
-{#if mode !== 'reset'}
+{#if tabbed}
 	<div class="tabs" role="tablist" aria-label="Account" tabindex="-1" onkeydown={tabKeys}>
 		{#each [['sign-in', 'LOG IN'], ['create', 'CREATE ACCOUNT']] as const as [tab, label] (tab)}
 			<button
@@ -92,60 +87,63 @@
 	</div>
 {/if}
 
-<form
-	id="{id}-form"
-	role={mode === 'reset' ? undefined : 'tabpanel'}
-	aria-labelledby={mode === 'reset' ? undefined : `${id}-tab-${mode}`}
-	onsubmit={submit}
->
-	<div class="field">
-		<span class="prompt" aria-hidden="true">&gt;</span><label for="{id}-email">Email</label>
-		<input id="{id}-email" type="email" autocomplete="email" required placeholder="you@example.com" aria-invalid={denied || undefined} bind:value={email} />
-	</div>
-	{#if mode === 'reset'}
+{#if mode === 'sent'}
+	<!-- The same words whether or not the address has an account. -->
+	<p class="ok" role="status">If <strong>{sentTo}</strong> has an account, a reset link is on its way. It works once, for an hour.</p>
+	<p class="hint">Nothing after a few minutes? Check your spam folder, or try again.</p>
+{:else}
+	<form
+		id="{id}-form"
+		role={tabbed ? 'tabpanel' : undefined}
+		aria-labelledby={tabbed ? `${id}-tab-${mode}` : undefined}
+		onsubmit={submit}
+	>
 		<div class="field">
-			<span class="prompt" aria-hidden="true">&gt;</span><label for="{id}-code">Reset code</label>
+			<span class="prompt" aria-hidden="true">&gt;</span><label for="{id}-email">Email</label>
 			<input
-				id="{id}-code"
-				autocomplete="one-time-code"
-				autocapitalize="characters"
-				spellcheck="false"
+				id="{id}-email"
+				type="email"
+				autocomplete="email"
 				required
-				placeholder="3F9A-0C21-B7E4"
-				bind:value={code}
+				placeholder="you@example.com"
+				readonly={busy}
+				aria-invalid={denied || undefined}
+				bind:value={email}
 			/>
 		</div>
-	{/if}
-	<div class="field">
-		<span class="prompt" aria-hidden="true">&gt;</span><label for="{id}-password">{mode === 'reset' ? 'New password' : 'Password'}</label>
-		<input
-			id="{id}-password"
-			type="password"
-			autocomplete={mode === 'sign-in' ? 'current-password' : 'new-password'}
-			required
-			minlength={mode === 'sign-in' ? undefined : 8}
-			placeholder={mode === 'sign-in' ? '' : '8+ characters'}
-			aria-invalid={denied || undefined}
-			bind:value={password}
-		/>
-	</div>
-	{#if error}<p class="error" role="alert">{error}</p>{/if}
-	{#if creating}<p class="hint">Keep this password safe. If you forget it, your GM can give you a reset code.</p>{/if}
-	{#if mode === 'reset'}<p class="hint">Ask your GM for a reset code. It works once, for 30 minutes.</p>{/if}
-	<button type="submit" class="submit" disabled={busy}>
-		{mode === 'create' ? 'CREATE ACCOUNT' : mode === 'reset' ? 'SET NEW PASSWORD' : 'LOG IN'}
-	</button>
-</form>
-
-{#if sent}<p class="ok" aria-live="polite">Link sent. Open the email on this device to sign in.</p>{/if}
+		{#if tabbed}
+			<div class="field">
+				<span class="prompt" aria-hidden="true">&gt;</span><label for="{id}-password">Password</label>
+				<input
+					id="{id}-password"
+					type="password"
+					autocomplete={creating ? 'new-password' : 'current-password'}
+					required
+					minlength={creating ? 8 : undefined}
+					placeholder={creating ? '8+ characters' : ''}
+					aria-invalid={denied || undefined}
+					bind:value={password}
+				/>
+			</div>
+		{/if}
+		{#if error}<p class="error" role="alert">{error}</p>{/if}
+		{#if creating}<p class="hint">Keep this password safe. If you forget it, you can reset it by email.</p>{/if}
+		{#if mode === 'forgot'}<p class="hint">We'll email you a link to choose a new password.</p>{/if}
+		<button type="submit" class="submit" disabled={busy}>
+			{mode === 'create' ? 'CREATE ACCOUNT' : mode === 'forgot' ? 'SEND RESET LINK' : 'LOG IN'}
+		</button>
+	</form>
+{/if}
 
 <p class="links">
 	{#if mode === 'sign-in'}
-		<button type="button" class="link" onclick={() => switchTo('reset')}>Forgot password?</button>
-	{:else if mode === 'reset'}
+		<button type="button" class="link" onclick={() => switchTo('forgot')}>Forgot password?</button>
+	{:else if mode === 'forgot'}
+		<button type="button" class="link" disabled={busy} onclick={() => switchTo('sign-in')}>← Back to log in</button>
+	{:else if mode === 'sent'}
 		<button type="button" class="link" onclick={() => switchTo('sign-in')}>← Back to log in</button>
+		<button type="button" class="link" onclick={() => switchTo('forgot')}>Try again</button>
 	{/if}
-	{#if emailLink}<button type="button" class="link quiet" disabled={busy} onclick={sendLink}>Admin: email me a link</button>{/if}
 </p>
 </div>
 
@@ -303,7 +301,8 @@
 		cursor: pointer;
 	}
 
-	.link.quiet {
-		color: var(--muted);
+	.ok strong {
+		color: var(--value);
+		overflow-wrap: anywhere;
 	}
 </style>
