@@ -4,7 +4,7 @@
 
 Cybrdek brings character sheets, dice rolls, searchable rulebooks and campaign information into one terminal-styled interface. It runs in the browser or as an installed progressive web app (PWA), so players can keep their character and rules available at the table, even without an internet connection.
 
-[Open the app](https://cybrdek.vercel.app) · [Report an issue](https://github.com/Natkiio/cybrdek/issues) · [Project portfolio](https://natkiio-cybr-cv.vercel.app/)
+[Open the app](https://cybrdek.com) · [Report an issue](https://github.com/Natkiio/cybrdek/issues) · [Project portfolio](https://natkiio-cybr-cv.vercel.app/)
 
 The app is actively developed. Character data is stored on each device; shared campaign content uses Supabase.
 
