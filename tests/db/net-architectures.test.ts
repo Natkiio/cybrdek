@@ -26,6 +26,7 @@ async function as(user: string | null, sql: string, params: unknown[] = []) {
 }
 
 let rivalCampaign = '';
+const LEGACY_ID = '20000000-0000-4000-8000-000000000173';
 beforeAll(async () => {
 	await db.exec(`
 		create role anon; create role authenticated;
@@ -42,6 +43,10 @@ beforeAll(async () => {
 	`);
 	await db.exec(SUPABASE_DEFAULT_GRANTS);
 	for (const file of readdirSync('supabase/migrations').sort()) {
+		if (file.endsWith('_net_branch_graph.sql')) {
+			const legacy = snapshot();
+			await db.query('insert into public.net_architectures(id,campaign_id,state,revision) values($1,$2,$3,7)', [LEGACY_ID, VOYAGE, JSON.stringify(legacy)]);
+		}
 		if (file.includes('_campaigns'))
 			await db.exec(`insert into public.gms(email) values ('gm@example.com')`);
 		await db.exec(
@@ -62,6 +67,15 @@ beforeAll(async () => {
 		('${PLAYER}', 'same-backup', '{}', 1000, '${VOYAGE}'),
 		('${STRANGER}', 'same-backup', '{}', 1000, '${VOYAGE}'),
 		('${RIVAL}', 'foreign', '{}', 1000, '${rivalCampaign}');`);
+	const migrated = (await db.query<{ state: any; revision: number }>('select state,revision from public.net_architectures where id=$1', [LEGACY_ID])).rows[0];
+	expect(migrated.revision).toBe(7);
+	expect(migrated.state.entranceId).toBe('entrance');
+	expect(migrated.state.connections).toEqual([{ from: 'entrance', to: 'hidden' }]);
+	expect(migrated.state.floors).toEqual(snapshot().floors);
+	const player = (await as(PLAYER, 'select public.campaign_net_architectures($1) as v', [VOYAGE])).rows[0].v as any;
+	expect(JSON.stringify(player)).not.toContain('hidden');
+	expect(JSON.stringify(player)).not.toContain('connections');
+	await db.query('delete from public.net_architectures where id=$1', [LEGACY_ID]);
 });
 afterAll(() => db.close());
 
@@ -124,7 +138,9 @@ it('API roles have no raw table access, helper execution or invalidation writes'
 			"insert into public.net_architectures(campaign_id,state) values ('" + VOYAGE + "','{}')",
 			'delete from public.net_architecture_updates',
 			'update public.net_architecture_updates set revision=99',
-			"select public.validate_net_architecture('{}')"
+			"select public.validate_net_architecture('{}')",
+			"select public.validate_net_graph('{}')",
+			"select public.net_linear_graph('{}')"
 		])
 			expect((await as(user, sql)).error).toBe('42501');
 	}
@@ -229,6 +245,40 @@ it('validates structure, duplicate IDs, text limits, DVs and catalog references 
 	const demon = snapshot();
 	demon.floors[1].entries.push(newEntry('demon', 'demon'));
 	expect((await save(GM, demon, id, revision++)).error).toBeNull();
+});
+it('saves forks and merges but rejects malformed, unreachable, and cyclic graphs', async () => {
+	const graph = {
+		...newArchitecture(), name: 'Branch vault', entranceId: 'entry',
+		floors: [newFloor('entry', 'Entrance'), newFloor('left', 'Left'), newFloor('right', 'Secret right'), newFloor('merge', 'Exit')],
+		connections: [
+			{ from: 'entry', to: 'left' }, { from: 'entry', to: 'right' },
+			{ from: 'left', to: 'merge' }, { from: 'right', to: 'merge' }
+		]
+	};
+	expect((await save(PLAYER, graph)).error).toBe('42501');
+	expect((await save(RIVAL, graph)).error).toBe('42501');
+	const made = await save(GM, graph);
+	expect(made.error).toBeNull();
+	const graphId = (made.rows[0].v as any).architectures.find((a: any) => a.name === 'Branch vault').id;
+	const player = (await view(PLAYER)).rows[0].v as any;
+	expect(JSON.stringify(player)).not.toMatch(/Branch vault|Secret right|connections|entranceId/);
+	const invalid = [
+		{ ...graph, entranceId: 'missing' },
+		{ ...graph, connections: graph.connections.slice(0, 2) },
+		{ ...graph, connections: [...graph.connections, { from: 'merge', to: 'entry' }] },
+		{ ...graph, connections: [...graph.connections, graph.connections[0]] },
+		{ ...graph, connections: [...graph.connections, { from: 'entry', to: 'merge' }] },
+		{ ...graph, connections: [{ from: 'entry', to: 'left' }, { from: 'left', to: 'entry' }] },
+		{ ...graph, connections: [{ from: 'entry', to: 'unknown' }] },
+		{ ...graph, connections: null },
+		{ ...graph, entranceId: null }
+	];
+	for (const state of invalid) expect((await save(GM, state, graphId, 1)).error).toBe('23514');
+	const staleClient = { name: graph.name, gmNotes: graph.gmNotes, floors: graph.floors };
+	expect((await save(GM, staleClient, graphId, 1)).error).toBe('40001');
+	expect((await save(PLAYER, graph, graphId, 1)).error).toBe('42501');
+	expect((await save(GM, graph, graphId, 1)).error).toBeNull();
+	expect((await save(GM, graph, graphId, 1)).error).toBe('40001');
 });
 it('deletion is revision checked, notifications contain no content, membership revocation is immediate', async () => {
 	expect((await remove(GM, id, revision)).error).toBeNull();

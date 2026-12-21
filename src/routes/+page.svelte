@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Home: the dashboard the boot sequence lands on (#101). Your character at a
+	// Home: the signed-in dashboard (#101). Your character at a
 	// glance, the latest rolls, and where to go next.
 	import { untrack } from 'svelte';
 	import { latestOnly } from '#lib/lore/latest.ts';
@@ -11,6 +11,7 @@
 	import { gm } from '#lib/supabase/gm.svelte.ts';
 	import CharacterPortrait from '#lib/components/CharacterPortrait.svelte';
 	import NextSession from '#lib/components/campaigns/NextSession.svelte';
+	import AsciiSplash from '#lib/components/AsciiSplash.svelte';
 
 	let me = $state<{ id: string; summary: PartyMember } | null>(null);
 	let runners = $state<{ id: string; summary: PartyMember }[]>([]);
@@ -66,17 +67,15 @@
 
 <h1 class="sr-only">Home</h1>
 
-{#if gm.ready && !gm.email}
-	<!-- Signed out (#109): one account for everything, or carry on without one. -->
-	<section class="welcome" aria-labelledby="welcome-title">
-		<h2 id="welcome-title" class="section-title">NEW HERE?</h2>
-		<p class="dim">One account keeps your characters safe and lets you join a campaign or run your own as its GM.</p>
-		<div class="choices">
-			<a href="/account">LOG IN</a>
-			<a href="/account?new" class="primary">CREATE ACCOUNT</a>
-		</div>
-	</section>
-{/if}
+{#if !gm.session}
+	<!-- Not known yet whether anyone is signed in (a local read, a few ms):
+	     draw nothing rather than flash the wrong view (#202), and keep the
+	     page footer hidden meanwhile, as the splash does (#204). -->
+	<div class="splash-wait" aria-hidden="true"></div>
+{:else if !gm.email}
+	<!-- Signed out: the splash is the whole page (#192, #198). -->
+	<AsciiSplash />
+{:else}
 
 <div class="dashboard wide-page">
 <section class="next" aria-labelledby="next-title">
@@ -117,41 +116,9 @@
 </section>
 <div class="roll-column"><RollLog secondaryControls /></div>
 </div>
+{/if}
 
 <style>
-	.welcome {
-		border: 1px solid var(--frame-dim);
-		padding: 0.75rem;
-		margin-bottom: 1rem;
-	}
-
-	.welcome p {
-		margin: 0.25rem 0 0.75rem;
-	}
-
-	.choices {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.5rem;
-	}
-
-	.choices a {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		min-height: 44px;
-		padding: 0 1rem;
-		border: 1px solid var(--frame-dim);
-		color: var(--value);
-		flex: 1 1 10rem;
-		text-decoration: none;
-	}
-
-	.choices .primary {
-		color: var(--bright);
-		border-color: var(--bright);
-	}
-
 	.me {
 		border: 1px solid var(--red);
 		background: var(--bg-1);

@@ -1,11 +1,10 @@
 <script lang="ts">
+	import HomebrewNotice from '#lib/components/HomebrewNotice.svelte';
 	import '../app.css';
 	import favicon from '#lib/assets/favicon.svg';
 	import { onMount, untrack } from 'svelte';
 	import { afterNavigate } from '$app/navigation';
-	import BootScreen from '#lib/components/BootScreen.svelte';
 	import IncomingTransmission from '#lib/components/messages/IncomingTransmission.svelte';
-	import { shouldBoot } from '#lib/boot/boot.ts';
 	import { startCampaignRolls } from '#lib/rolls/campaign.svelte.ts';
 	import { page } from '$app/state';
 	import { campaign } from '#lib/campaigns/current.svelte.ts';
@@ -52,13 +51,6 @@
 
 	onMount(startGmSession);
 
-	// The boot sequence plays each time the app opens (a full load), never on
-	// page changes inside it. It's in the first paint, so the page doesn't flash
-	// first; it goes at once where it shouldn't play (see shouldBoot).
-	let booting = $state(true);
-	onMount(() => {
-		if (!shouldBoot()) booting = false;
-	});
 	$effect(() => {
 		const id = campaign.id;
 		const userId = gm.userId;
@@ -74,7 +66,6 @@
 	<title>CYBRDEK</title>
 </svelte:head>
 
-{#if booting}<BootScreen onfinish={() => (booting = false)} />{/if}
 <IncomingTransmission />
 
 <!-- One compact bar on every screen (#101). Laptops show the sections inline;
@@ -129,13 +120,8 @@
 		{@render children()}
 	</main>
 
-	<!-- Wording from R. Talsorian Games' Homebrew Content Policy. Keep it on every page. -->
-	<footer>
-		Cybrdek is unofficial content provided under the
-		<a href="https://rtalsoriangames.com/homebrew-content-policy/" rel="noreferrer">Homebrew Content Policy</a>
-		of R. Talsorian Games and is not approved or endorsed by RTG. This content references materials
-		that are the property of R. Talsorian Games and its licensees.
-	</footer>
+	<!-- R. Talsorian's Homebrew Content Policy notice: on every page. -->
+	<footer><HomebrewNotice /></footer>
 </div>
 
 <style>
@@ -161,7 +147,13 @@
 		line-height: 1.5;
 	}
 
-	footer a {
+	/* The moon pages (signed-out splash, login) fill the screen and carry the
+	   notice themselves (#206). Home's brief "signed in or not?" placeholder hides it too (#204). */
+	.shell:has(:global(.moon-stage, .splash-wait)) > footer {
+		display: none;
+	}
+
+	footer :global(a) {
 		color: var(--label);
 		text-decoration: underline;
 	}
@@ -195,7 +187,7 @@
 
 	.brand {
 		font-family: var(--f-label);
-		font-size: 0.8rem;
+		font-size: 0.66rem;
 		letter-spacing: 0.06em;
 		color: var(--red);
 		text-shadow: 0 0 12px var(--red-glow);
@@ -240,6 +232,7 @@
 		justify-content: center;
 		min-width: 44px;
 		color: var(--label);
+		font-size: 0.62rem; /* smaller than the campaign chip (#206) */
 	}
 
 	.account.gm {
