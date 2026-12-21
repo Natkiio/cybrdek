@@ -35,13 +35,15 @@
 			title: 'Reset your password',
 			lede: "Forgotten it? Enter your email and we'll send you a link to choose a new one."
 		},
-		sent: { read: ['RESET LINK', 'SENT'], title: 'Check your email', lede: 'Open the link in the email to choose a new password.' }
+		sent: { read: ['RESET LINK', 'SENT'], title: 'Check your email', lede: 'Open the link in the email to choose a new password.' },
+		confirm: { read: ['NEW OPERATOR', 'PENDING'], title: 'Confirm your email', lede: 'One more step: open the link we emailed you to finish signing up.' }
 	} as const;
 	const AWAITING: Record<AccountMode, string> = {
 		'sign-in': 'AWAITING OPERATOR',
 		create: 'AWAITING OPERATOR',
 		forgot: 'AWAITING ADDRESS',
-		sent: 'AWAITING LINK'
+		sent: 'AWAITING LINK',
+		confirm: 'AWAITING CONFIRMATION'
 	};
 	const screen = $derived(SCREENS[mode]);
 	const dots = (label: string) => ` ${'.'.repeat(Math.max(3, 26 - label.length))} `;

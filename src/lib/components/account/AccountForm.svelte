@@ -1,13 +1,16 @@
 <script module lang="ts">
-	export type AccountMode = 'sign-in' | 'create' | 'forgot' | 'sent';
+	export type AccountMode = 'sign-in' | 'create' | 'forgot' | 'sent' | 'confirm';
+
+	const RESEND_WAIT = 60; // seconds; Supabase refuses repeats sooner than this anyway
 </script>
 
 <script lang="ts">
 	// Log in, create an account, or ask for a password-reset email. Used on the
 	// login page (#206) and the join page. LOG IN and CREATE ACCOUNT are tabs;
-	// Forgot and its "check your email" screen have none, and link back.
+	// Forgot, its "check your email" screen, and "confirm your email" after
+	// sign-up have none, and link back.
 	import { untrack } from 'svelte';
-	import { requestPasswordReset, signIn, signUp } from '#lib/supabase/gm.svelte.ts';
+	import { requestPasswordReset, resendConfirmation, signIn, signUp } from '#lib/supabase/gm.svelte.ts';
 
 	// mode and denied are bindable so the login page can title itself and show
 	// its readout; the join page leaves them alone.
@@ -21,9 +24,76 @@
 	let password = $state('');
 	let busy = $state(false);
 	let error = $state('');
-	// The address a reset was sent for: kept with its request, so Sent names it
-	// even if the box changed meanwhile.
+	// The address a reset or confirmation was sent for: kept with its request, so
+	// the next screen names it even if the box changed meanwhile.
 	let sentTo = $state('');
+	// Sign-in said this address isn't confirmed yet: offer to send the link again,
+	// for that address only. Editing the box withdraws the offer.
+	let unconfirmedFor = $state('');
+	const unconfirmed = $derived(unconfirmedFor !== '' && unconfirmedFor === email.trim());
+	let resent = $state(false);
+	// When each address may be sent a confirmation again (ms timestamps), so one
+	// address's wait never holds up another's.
+	let resendAt = $state<Record<string, number>>({});
+	let now = $state(Date.now());
+	const resendWait = $derived(Math.max(0, Math.ceil(((resendAt[sentTo] ?? 0) - now) / 1000)));
+
+	// The confirmation link comes back to the invite you started from, so it still
+	// joins once you're confirmed; anywhere else, Home.
+	const returnPath = () => (location.pathname.startsWith('/join/') ? location.pathname : '/');
+
+	// Tick once a second while a wait is showing.
+	$effect(() => {
+		if (resendWait <= 0) return;
+		const timer = setTimeout(() => (now = Date.now()), 1000);
+		return () => clearTimeout(timer);
+	});
+
+	function startWait(address: string) {
+		now = Date.now();
+		resendAt = { ...resendAt, [address]: now + RESEND_WAIT * 1000 };
+	}
+
+	/** Send the confirmation for `address` again. True if it went. A reply that
+	 *  arrives after the screen moved on (Back, another address) is ignored. */
+	async function sendConfirmation(address: string, from: AccountMode): Promise<boolean> {
+		busy = true;
+		const failed = await resendConfirmation(address, returnPath());
+		busy = false;
+		if (mode !== from) return false;
+		error = failed ?? '';
+		if (failed) return false;
+		startWait(address);
+		return true;
+	}
+
+	async function resend() {
+		if (busy || resendWait > 0) return;
+		const address = sentTo;
+		resent = false;
+		const ok = await sendConfirmation(address, 'confirm');
+		if (ok && sentTo === address) resent = true;
+	}
+
+	// From the LOG IN error: send the confirmation again for the address that
+	// was refused, and only move on once it has gone.
+	async function confirmFromSignIn() {
+		const address = unconfirmedFor;
+		if (busy || !address) return;
+		// Still waiting from an earlier send: show that screen and its countdown
+		// rather than sending again.
+		now = Date.now();
+		if ((resendAt[address] ?? 0) > now) {
+			sentTo = address;
+			switchTo('confirm');
+			return;
+		}
+		if (await sendConfirmation(address, 'sign-in')) {
+			sentTo = address;
+			switchTo('confirm');
+			resent = true;
+		}
+	}
 
 	async function submit(event: SubmitEvent) {
 		event.preventDefault();
@@ -40,12 +110,29 @@
 			}
 			return;
 		}
-		error = (await (creating ? signUp : signIn)(email, password)) ?? '';
-		denied = mode === 'sign-in' && !!error;
+		const submitted = email.trim();
+		if (creating) {
+			const result = await signUp(submitted, password, returnPath());
+			busy = false;
+			if (mode !== 'create') return;
+			error = result.error ?? '';
+			if (result.needsConfirm) {
+				sentTo = submitted;
+				startWait(submitted); // a first email may have just gone
+				switchTo('confirm');
+			}
+			return;
+		}
+		const result = await signIn(submitted, password);
 		busy = false;
+		if (mode !== 'sign-in') return;
+		error = result.error ?? '';
+		unconfirmedFor = result.unconfirmed ? submitted : '';
+		denied = !!error && !result.unconfirmed;
 	}
 
 	function switchTo(next: AccountMode) {
+		resent = false; // "Sent again" belongs to the screen it was said on
 		mode = next;
 	}
 
@@ -57,6 +144,7 @@
 			error = '';
 			denied = false;
 			password = '';
+			unconfirmedFor = '';
 		});
 	});
 
@@ -87,7 +175,14 @@
 	</div>
 {/if}
 
-{#if mode === 'sent'}
+{#if mode === 'confirm'}
+	<!-- Supabase answers sign-up the same way for an address that already has an
+	     account, so this mustn't say the account is new. -->
+	<p class="ok" role="status">If <strong>{sentTo}</strong> is new here, a confirmation link is on its way. Open it to finish signing up.</p>
+	<p class="hint">Already have an account with this email? Log in instead. No email after a few minutes? Check your spam folder, or send it again.</p>
+	{#if resent}<p class="ok" aria-live="polite">Sent again.</p>{/if}
+	{#if error}<p class="error" role="alert">{error}</p>{/if}
+{:else if mode === 'sent'}
 	<!-- The same words whether or not the address has an account. -->
 	<p class="ok" role="status">If <strong>{sentTo}</strong> has an account, a reset link is on its way. It works once, for an hour.</p>
 	<p class="hint">Nothing after a few minutes? Check your spam folder, or try again.</p>
@@ -127,6 +222,9 @@
 			</div>
 		{/if}
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
+		{#if unconfirmed}
+			<button type="button" class="link" disabled={busy} onclick={confirmFromSignIn}>Send the confirmation email again</button>
+		{/if}
 		{#if creating}<p class="hint">Keep this password safe. If you forget it, you can reset it by email.</p>{/if}
 		{#if mode === 'forgot'}<p class="hint">We'll email you a link to choose a new password.</p>{/if}
 		<button type="submit" class="submit" disabled={busy}>
@@ -139,6 +237,11 @@
 	{#if mode === 'sign-in'}
 		<button type="button" class="link" onclick={() => switchTo('forgot')}>Forgot password?</button>
 	{:else if mode === 'forgot'}
+		<button type="button" class="link" disabled={busy} onclick={() => switchTo('sign-in')}>← Back to log in</button>
+	{:else if mode === 'confirm'}
+		<button type="button" class="link" disabled={busy || resendWait > 0} onclick={resend}>
+			{resendWait > 0 ? `Send it again (${resendWait}s)` : 'Send it again'}
+		</button>
 		<button type="button" class="link" disabled={busy} onclick={() => switchTo('sign-in')}>← Back to log in</button>
 	{:else if mode === 'sent'}
 		<button type="button" class="link" onclick={() => switchTo('sign-in')}>← Back to log in</button>
@@ -299,6 +402,11 @@
 		text-decoration: underline;
 		text-underline-offset: 3px;
 		cursor: pointer;
+	}
+
+	.link:disabled {
+		color: var(--muted);
+		cursor: default;
 	}
 
 	.ok strong {
