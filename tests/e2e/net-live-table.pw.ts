@@ -68,3 +68,52 @@ test('player sees only revealed read-only steps on a laptop', async ({ page }) =
   await expect(path.getByRole('button')).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+for (const width of [390, 1280]) {
+  test(`shared staircase highlights the chosen branch at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await signedIn(page.context(), 'gm');
+    const fork = {
+      ...live('entry'), isGm: true,
+      floors: [floor, { id: 'left', label: 'Left', entries: [] }, { id: 'right', label: 'Right', entries: [] }],
+      connections: [{ from: 'entry', to: 'left' }, { from: 'entry', to: 'right' }],
+      lockedExits: ['entry']
+    };
+    const state = await fake(page, true, fork);
+    await page.goto('/net/table');
+    const path = page.getByRole('list', { name: 'Revealed NET path' });
+    await expect(path).toContainText('Blocked exits');
+    await expect(path.locator('.level').nth(1).getByRole('article')).toHaveCount(2);
+    const next = { ...fork, floorId: 'right', positionLabel: 'Right', lockedExits: [] };
+    state.run = next;
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(page.getByRole('status')).toContainText('Right');
+    await expect(path.getByRole('article').filter({ hasText: 'Right' }).last()).toContainText('CURRENT');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+}
+
+test('a merge follows the deepest predecessor without overflow at 360px', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await signedIn(page.context(), 'gm');
+  const fork = {
+    ...live('merge'), isGm: true, positionLabel: 'Bottom merge', arrivalFrom: 'deep',
+    floors: [floor, { id: 'merge', label: 'Bottom merge', entries: [] },
+      { id: 'left', label: 'Left', entries: [] }, { id: 'right', label: 'Right', entries: [] },
+      { id: 'deep', label: 'Deeper right passage', entries: [] }],
+    connections: [{ from: 'entry', to: 'left' }, { from: 'entry', to: 'right' },
+      { from: 'right', to: 'deep' }, { from: 'left', to: 'merge' }, { from: 'deep', to: 'merge' }]
+  };
+  await fake(page, true, fork);
+  await page.goto('/net/table');
+  const path = page.getByRole('list', { name: 'Revealed NET path' });
+  const levels = path.locator('.level');
+  await expect(levels).toHaveCount(4);
+  await expect(levels.nth(1).getByRole('article')).toHaveCount(2);
+  await expect(levels.nth(2)).toContainText('Deeper right passage');
+  await expect(levels.last()).toContainText('Bottom merge');
+  await expect(levels.last()).toContainText('CURRENT');
+  await expect(page.getByText('Arrived via Deeper right passage')).toBeVisible();
+  expect(await levels.last().evaluate(el => el.getBoundingClientRect().right <= innerWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
