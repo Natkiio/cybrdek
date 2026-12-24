@@ -51,12 +51,12 @@ function saveRolls(): void {
 }
 
 /** Add a roll to the front of the log and keep 20 entries per log. */
-export function logRoll(entry: Omit<RollEntry, 'id' | 'at'>): RollEntry {
+export function logRoll(entry: Omit<RollEntry, 'id' | 'at'>, share = true): RollEntry {
 	const newEntry: RollEntry = { ...entry, id: crypto.randomUUID(), at: Date.now() };
 	rolls = capRolls([newEntry, ...rolls]);
 	saveRolls();
 	playRollSound(newEntry);
-	shareRoll(newEntry);
+	if (share) shareRoll(newEntry);
 	return newEntry;
 }
 

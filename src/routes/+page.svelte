@@ -4,7 +4,7 @@
 	import { untrack } from 'svelte';
 	import { latestOnly } from '#lib/lore/latest.ts';
 	import RollLog from '#lib/components/RollLog.svelte';
-	import { campaign } from '#lib/campaigns/current.svelte.ts';
+	import { lastOpened } from '#lib/campaigns/current.svelte.ts';
 	import { summarise, type PartyMember } from '#lib/campaigns/party.ts';
 	import { listCharacters } from '#lib/storage/characters.ts';
 	import { characterSync } from '#lib/sync/characters.svelte.ts';
@@ -13,6 +13,20 @@
 	import NextSession from '#lib/components/campaigns/NextSession.svelte';
 	import AsciiSplash from '#lib/components/AsciiSplash.svelte';
 
+	let last = $state<{id: string; name: string; role: 'gm' | 'player'} | null>(null);
+	import { checkAccess } from '#lib/campaigns/access.ts';
+	import { campaignPath } from '#lib/campaigns/paths.ts';
+	$effect(() => {
+		const owner = gm.userId;
+		const candidate = lastOpened();
+		last = null;
+		if (!owner || !candidate) return;
+		let current = true;
+		void checkAccess(candidate.id, owner).then(access => {
+			if (current && access.state === 'open') last = {id: candidate.id, name: access.name, role: access.role};
+		});
+		return () => { current = false; };
+	});
 	let me = $state<{ id: string; summary: PartyMember } | null>(null);
 	let runners = $state<{ id: string; summary: PartyMember }[]>([]);
 	let loaded = $state(false);
@@ -79,10 +93,10 @@
 
 <div class="dashboard wide-page">
 <section class="next" aria-labelledby="next-title">
-	<NextSession />
-	<header class="table-head"><h2 id="next-title" class="section-title">NEXT UP</h2><p class="table-name">{campaign.name}</p></header>
-	{#if gm.isGm}
-		<div class="gm-task"><div><span class="kicker">YOUR TABLE</span><h3>Run the fight</h3><p class="dim small">Open your campaign's combat console.</p></div><a class="primary task-link" href="/combat">RUN COMBAT →</a></div>
+	{#if last}{#key last.id}<NextSession campaignId={last.id} />{/key}{/if}
+	<header class="table-head"><h2 id="next-title" class="section-title">NEXT UP</h2>{#if last}<p class="table-name">Last opened: {last.name}</p>{/if}</header>
+	{#if last?.role === 'gm'}
+		<div class="gm-task"><div><span class="kicker">YOUR TABLE</span><h3>Run the fight</h3><p class="dim small">Open your campaign's combat console.</p></div><a class="primary task-link" href={campaignPath(last.id, 'combat')}>RUN COMBAT →</a></div>
 	{/if}
 	{#if !loaded}
 		<p class="dim">LOADING…</p>
@@ -98,23 +112,23 @@
 			<div class="track" aria-hidden="true"><div class="bar" style:width="{pct(m)}%"></div></div>
 			<p class="dim small">SP head {m.sp.head} · body {m.sp.body}{#if m.injuries.length}{' '}· {m.injuries.length} injur{m.injuries.length === 1 ? 'y' : 'ies'}: {m.injuries.join(', ')}{/if}</p>
 			<div class="resume-actions">
-				<a class="open" class:primary={!gm.isGm} href="/characters/{encodeURIComponent(me.id)}">SHEET →</a>
+				<a class="open" class:primary={last?.role !== 'gm'} href="/characters/{encodeURIComponent(me.id)}">SHEET →</a>
 				{#if runners.length > 1}
 					<details class="runner-switch"><summary>SWITCH RUNNER</summary><label>Resume runner<select value={me.id} onchange={chooseRunner}>{#each runners as runner (runner.id)}<option value={runner.id}>{runner.summary.name} · {runner.summary.role}</option>{/each}</select></label></details>
 				{:else}<a class="switch-link" href="/characters">ALL RUNNERS</a>{/if}
 			</div>
 		</section>
 	{:else}
-		<section class="me empty" aria-label="Your character"><p>No character on this device yet.</p><a class="open" class:primary={!gm.isGm} href="/characters/new">+ MAKE A CHARACTER</a></section>
+		<section class="me empty" aria-label="Your character"><p>No character on this device yet.</p><a class="open" class:primary={last?.role !== 'gm'} href="/characters/new">+ MAKE A CHARACTER</a></section>
 	{/if}
 	<nav class="table-tools" aria-label="Table tools">
-		{#if !gm.isGm}<a href="/combat"><span class="kicker">COMBAT</span><span>The fight tracker</span></a>{/if}
-		<a href="/map"><span class="kicker">MAP</span><span>{campaign.name}</span></a>
+		{#if last && last.role !== 'gm'}<a href={campaignPath(last.id, 'combat')}><span class="kicker">COMBAT</span><span>The fight tracker</span></a>{/if}
+		{#if last}<a href={campaignPath(last.id, 'map')}><span class="kicker">MAP</span><span>{last.name}</span></a>{/if}
 		<a href="/dice"><span class="kicker">DICE</span><span>Free roller</span></a>
-		<a href="/lore"><span class="kicker">LORE</span><span>People, places, factions</span></a>
+		{#if last}<a href={campaignPath(last.id, 'lore')}><span class="kicker">LORE</span><span>People, places, factions</span></a>{/if}
 	</nav>
 </section>
-<div class="roll-column"><RollLog secondaryControls /></div>
+<div class="roll-column"><RollLog campaignId={null} secondaryControls /></div>
 </div>
 {/if}
 
