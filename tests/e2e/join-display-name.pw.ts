@@ -1,6 +1,11 @@
 import { test, expect, type Page } from '@playwright/test';
 import { expectCampaign } from './nav.ts';
 
+// Like PostgREST: keep only the rows that match the query's eq. filters.
+const matching = <T extends Record<string, unknown>>(rows: T[], url: URL) =>
+	rows.filter((row) => [...url.searchParams].every(([key, value]) => !value.startsWith('eq.') || !(key in row) || String(row[key]) === value.slice(3)));
+
+
 const KEY = 'sb-hntlvhspyllaaidvxlox-auth-token';
 const GAME = 'c0000000-0000-4000-8000-000000000002';
 const SECOND = 'c0000000-0000-4000-8000-000000000003';
@@ -43,7 +48,7 @@ async function setup(page: Page) {
 			const id = url.searchParams.get('id')?.replace('eq.', '');
 			return json(req.headers().accept?.includes('vnd.pgrst.object') ? games.find(g => g.id === id) : games);
 		}
-		if (path.endsWith('/campaign_members')) return json(games.map(g => ({ campaign_id: g.id, role: 'player', display_name: fake.name })));
+		if (path.endsWith('/campaign_members')) return json(matching(games.map(g => ({ campaign_id: g.id, role: 'player', display_name: fake.name })), url));
 		return json([]);
 	});
 	await page.addInitScript(([key, value]) => {

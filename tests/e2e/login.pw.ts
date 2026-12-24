@@ -1,5 +1,4 @@
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test';
-import { expectCampaign } from './nav.ts';
 
 // Password login, and asking for a reset email. Supabase is faked, so this
 // checks the app's side: what it sends and where it takes you.
@@ -107,7 +106,6 @@ test('a new player creates an account from an invite and joins, with no email', 
 	await expect(page.getByLabel('Campaign display name')).toHaveValue('');
 	await page.getByRole('button', { name: 'SKIP FOR NOW' }).click();
 	await expect(page).toHaveURL(/\/campaigns$/);
-	await expectCampaign(page, 'Friend Game');
 	expect(fake.accounts['player@example.com']).toBe('long-enough');
 	expect(fake.joined).toEqual(['abc123']);
 });

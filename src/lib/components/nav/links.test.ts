@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { CAMPAIGN_LINKS, CHARACTER_LINKS, RULES_LINKS, currentLink } from './links.ts';
+import { CAMPAIGN_LINKS, CAMPAIGNS_HOME, CHARACTER_LINKS, RULES_LINKS, currentLink } from './links.ts';
 
 describe('currentLink', () => {
 	it('picks the most specific address', () => {
 		expect(currentLink('/rules/net', RULES_LINKS)?.label).toBe('NET RULES');
 		expect(currentLink('/rules', RULES_LINKS)?.label).toBe('RULES');
-		expect(currentLink('/campaigns/stash', CAMPAIGN_LINKS)?.label).toBe('STASH');
-		expect(currentLink('/campaigns', CAMPAIGN_LINKS)?.label).toBe('OVERVIEW');
+		const all = [CAMPAIGNS_HOME, ...CAMPAIGN_LINKS];
+		expect(currentLink('/campaigns/stash', all)?.label).toBe('STASH');
+		expect(currentLink('/campaigns', all)?.label).toBe('YOUR CAMPAIGNS');
 	});
 
 	it('counts pages below a link as that link', () => {

@@ -5,18 +5,39 @@
 	import { afterNavigate } from '$app/navigation';
 	import type { Snippet } from 'svelte';
 
-	let { open = $bindable(false), opener, children }: { open?: boolean; opener?: HTMLElement; children: Snippet } = $props();
+	let {
+		open = $bindable(false),
+		opener,
+		fallback,
+		children
+	}: {
+		open?: boolean;
+		opener?: HTMLElement;
+		/** Where focus goes if the opener is hidden by then (the window grew to laptop width). */
+		fallback?: HTMLElement;
+		children: Snippet;
+	} = $props();
 
 	let dialog = $state<HTMLDialogElement>();
 
 	afterNavigate(() => (open = false));
+
+	// Laptops have no drawer: if the window grows past the breakpoint, close it.
+	$effect(() => {
+		const wide = matchMedia('(min-width: 900px)');
+		const onchange = () => {
+			if (wide.matches) open = false;
+		};
+		wide.addEventListener('change', onchange);
+		return () => wide.removeEventListener('change', onchange);
+	});
 
 	$effect(() => {
 		if (!dialog) return;
 		if (open && !dialog.open) dialog.showModal();
 		if (!open && dialog.open) {
 			dialog.close();
-			opener?.focus();
+			(opener?.checkVisibility() ? opener : fallback)?.focus();
 		}
 	});
 </script>

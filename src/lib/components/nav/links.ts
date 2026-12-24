@@ -12,8 +12,11 @@ export const CHARACTER_LINKS: NavLink[] = [
 	{ href: '/characters/new', label: 'NEW CHARACTER' }
 ];
 
+/** Always in the CAMPAIGNS menu: your list, and the open campaign's hub (#214). */
+export const CAMPAIGNS_HOME: NavLink = { href: '/campaigns', label: 'YOUR CAMPAIGNS' };
+
+/** The open campaign's places: shown only once you're known to be its member. */
 export const CAMPAIGN_LINKS: NavLink[] = [
-	{ href: '/campaigns', label: 'OVERVIEW' },
 	{ href: '/campaigns/party', label: 'PARTY' },
 	{ href: '/map', label: 'MAP' },
 	{ href: '/vtt', label: 'BATTLE' },

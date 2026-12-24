@@ -1,6 +1,9 @@
 <script lang="ts">
 	// A laptop dropdown (#214): a disclosure button over a list of ordinary links.
 	// Closes on navigation, Escape, a click outside or tabbing away.
+	// Opening leaves focus on the button (the disclosure pattern); Tab moves into
+	// the list. The walkthrough said focus moves in on open: this is the agreed
+	// change, since these are plain links, not an ARIA menu.
 	import { afterNavigate } from '$app/navigation';
 	import type { Snippet } from 'svelte';
 

@@ -110,7 +110,7 @@ test('the picker waits for an upload already running, then lists the new charact
 		window.dispatchEvent(new Event('online'));
 	}, sheet('new', 'Just created'));
 	await expect.poll(() => !!state.releaseSave).toBe(true);
-	await goToSection(page, 'OVERVIEW');
+	await goToSection(page, 'YOUR CAMPAIGNS');
 	const panel = page.locator('section.panel').filter({ hasText: 'YOUR CHARACTER' });
 	await expect(panel.getByText('LOADING…')).toBeVisible();
 	await expect(panel.getByText('You have no characters in your account yet.', { exact: false })).toHaveCount(0);

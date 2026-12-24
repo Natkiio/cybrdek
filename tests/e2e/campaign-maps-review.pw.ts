@@ -183,7 +183,7 @@ test("after signing out, a private campaign's map is gone from the device, even 
 	fake.offline = true;
 	await page.getByRole('button', { name: 'SIGN OUT', exact: true }).click();
 	await expect(page.getByRole('link', { name: 'SIGN IN', exact: true })).toBeVisible();
-	await goToSection(page, 'MAP');
+	await page.goto('/map'); // signed out: no campaign shortcuts in the menu (#214)
 	await page.waitForTimeout(500);
 	await expect(page.getByText('PRIVATE GM FLOORPLAN')).toHaveCount(0);
 	await expect(page.locator('.scene img')).toHaveCount(0);

@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
-import { expectCampaign } from './nav.ts';
+import { expectCampaign, expectNoCampaign } from './nav.ts';
 
 // Campaigns (#60). Supabase is faked, so this checks the app's side: which
 // campaign it asks for and how it moves between them. Tests that the database
@@ -19,6 +19,11 @@ interface Fake {
 	rejectUploads?: boolean; // the next settings save fails
 }
 
+
+// Like PostgREST: keep only the rows that match the query's eq. filters.
+const matching = <T extends Record<string, unknown>>(rows: T[], url: URL) =>
+	rows.filter((row) => [...url.searchParams].every(([key, value]) => !value.startsWith('eq.') || !(key in row) || String(row[key]) === value.slice(3)));
+
 async function fakeSupabase(page: Page, fake: Fake) {
 	await page.context().route(/supabase\.co/, async (route: Route) => {
 		const req = route.request();
@@ -37,10 +42,11 @@ async function fakeSupabase(page: Page, fake: Fake) {
 		if (path.endsWith('/rpc/join_campaign')) {
 			fake.joined.push(JSON.parse(req.postData() ?? '{}').invite_code);
 			fake.campaigns.push({ id: MINE, name: 'Friend Game', is_public: false });
+			fake.members.push({ campaign_id: MINE, user_id: 'u1', role: 'player' });
 			return json(MINE);
 		}
 		if (path.endsWith('/campaign_invites')) return json({ code: 'secret-code' });
-		if (path.endsWith('/campaign_members')) return json(fake.members);
+		if (path.endsWith('/campaign_members')) return json(matching(fake.members, url));
 		if (path.endsWith('/campaigns') && req.method() === 'PATCH') {
 			if (fake.rejectUploads) return json({ message: 'denied' }, 403);
 			fake.uploads = JSON.parse(req.postData() ?? '{}').players_upload_maps;
@@ -98,7 +104,7 @@ test('no account: Voyage City is the default, and creating needs sign-in', async
 	const fake = fresh();
 	await fakeSupabase(page, fake);
 	await page.goto('/lore');
-	await expectCampaign(page, 'Voyage City');
+	await expectNoCampaign(page, 'Voyage City'); // browsing, not a member: no shortcuts (#214)
 	await expect.poll(() => fake.loreRequests.at(-1)).toBe(`eq.${VOYAGE}`);
 	await page.goto('/campaigns');
 	// The header says where you are; switching and starting live under ALL CAMPAIGNS on a phone.
@@ -121,6 +127,9 @@ test('create a campaign: become its GM, get an invite, everything is scoped to i
 	await page.goto('/campaigns#all');
 	await page.getByLabel('Campaign name').fill('The Long Night');
 	await page.getByRole('button', { name: 'CREATE' }).click();
+	// Creating switches to it with a full load of /campaigns.
+	await page.waitForURL((url) => url.pathname === '/campaigns' && !url.hash);
+	await page.waitForLoadState('load');
 
 	await expectCampaign(page, 'The Long Night', { gm: true });
 	// THIS CAMPAIGN: you're its GM, with the game tools and the invite link.
@@ -150,7 +159,7 @@ test('create a campaign: become its GM, get an invite, everything is scoped to i
 	await page.goto('/campaigns');
 	await page.getByRole('button', { name: 'ALL CAMPAIGNS' }).click();
 	await page.getByRole('button', { name: /Voyage City/ }).click();
-	await expectCampaign(page, 'Voyage City');
+	await expectNoCampaign(page, 'Voyage City'); // a public campaign you never joined
 });
 
 test('on a laptop THIS CAMPAIGN and ALL CAMPAIGNS sit side by side, with no tabs', async ({ page }) => {

@@ -39,9 +39,11 @@ test('phone drawer: every section, the current page marked, closes on navigation
 	await page.getByRole('button', { name: 'Menu', exact: true }).click();
 	const drawer = page.getByRole('dialog', { name: 'Menu' });
 	await expect(drawer.locator('[aria-current="page"]')).toHaveText('NET RULES');
-	for (const label of ['ALL CHARACTERS', 'NEW CHARACTER', 'OVERVIEW', 'MAP', 'COMBAT', 'LORE', 'RULES', 'DICE', 'SIGN IN', 'CREATE ACCOUNT'])
+	for (const label of ['ALL CHARACTERS', 'NEW CHARACTER', 'YOUR CAMPAIGNS', 'RULES', 'NET RULES', 'DICE', 'SIGN IN', 'CREATE ACCOUNT'])
 		await expect(drawer.getByRole('link', { name: label, exact: true })).toBeVisible();
-	await expect(drawer.getByRole('link', { name: 'NPCS', exact: true })).toHaveCount(0);
+	// Signed out you're no campaign's member: no campaign name, no places (#214).
+	for (const label of ['MAP', 'COMBAT', 'NPCS']) await expect(drawer.getByRole('link', { name: label, exact: true })).toHaveCount(0);
+	await expect(drawer.getByText('Voyage City')).toHaveCount(0);
 	await drawer.getByRole('link', { name: 'DICE', exact: true }).click();
 	await expect(page).toHaveURL(/\/dice$/);
 	await expect(drawer).toBeHidden();
@@ -77,7 +79,27 @@ test('laptop menus: disclosure buttons, Escape returns focus, a click or Tab awa
 	await page.getByRole('button', { name: 'CHARACTERS', exact: true }).click();
 	await page.getByRole('button', { name: 'CAMPAIGNS', exact: true }).click();
 	await expect(page.getByRole('link', { name: 'ALL CHARACTERS' })).toHaveCount(0);
-	await expect(page.getByRole('link', { name: 'OVERVIEW' })).toBeVisible();
+	await expect(page.getByRole('link', { name: 'YOUR CAMPAIGNS' })).toBeVisible();
+});
+
+test('signed out, a campaign saved on a shared device stays private', async ({ page }) => {
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await page.addInitScript(() => localStorage.setItem('cybrdek:campaign', JSON.stringify({ id: 'c0000000-0000-4000-8000-000000000009', name: 'Secret Heist' })));
+	await page.goto('/dice');
+	await page.getByRole('button', { name: 'CAMPAIGNS', exact: true }).click();
+	await expect(page.getByRole('link', { name: 'YOUR CAMPAIGNS', exact: true })).toBeVisible();
+	await expect(page.getByText('Secret Heist')).toHaveCount(0);
+	await expect(page.getByRole('link', { name: 'MAP', exact: true })).toHaveCount(0);
+});
+
+test('growing the window to laptop width closes the drawer and keeps focus visible', async ({ page }) => {
+	await page.goto('/dice');
+	await page.getByRole('button', { name: 'Menu', exact: true }).click();
+	await expect(page.getByRole('dialog', { name: 'Menu' })).toBeVisible();
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await expect(page.getByRole('dialog', { name: 'Menu' })).toBeHidden();
+	await expect(page.getByRole('link', { name: 'CYBRDEK://' }).first()).toBeFocused();
+	await expect(page.getByRole('button', { name: 'CHARACTERS', exact: true })).toBeVisible();
 });
 
 const LONG = 'CampaignWithAnEightyCharacterNameABCDEFGHIJKLMNOPQRSTUVWXYZ012345678901234567890123';

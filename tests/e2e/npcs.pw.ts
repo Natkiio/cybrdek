@@ -75,7 +75,7 @@ test('players who run no campaign get no NPCS link', async ({ browser, baseURL }
 		await page.goto('/characters');
 		await expect(page.getByRole('heading', { name: 'CHARACTERS' })).toBeVisible();
 		await page.getByRole('button', { name: 'CAMPAIGNS', exact: true }).click();
-		await expect(page.getByRole('link', { name: 'JOURNAL', exact: true })).toBeVisible();
+		await expect(page.getByRole('link', { name: 'YOUR CAMPAIGNS', exact: true })).toBeVisible();
 		await expect(page.locator('a[href="/npcs"]')).toHaveCount(0);
 		await page.goto('/npcs');
 		await expect(page.getByText('NPC quick sheets are available to the GM.')).toBeVisible();

@@ -6,7 +6,8 @@
 	import NavDrawer from '#lib/components/nav/NavDrawer.svelte';
 	import NavLinks from '#lib/components/nav/NavLinks.svelte';
 	import NavMenu from '#lib/components/nav/NavMenu.svelte';
-	import { CAMPAIGN_LINKS, CHARACTER_LINKS, DICE_LINK, RULES_LINKS, currentLink } from '#lib/components/nav/links.ts';
+	import { CAMPAIGN_LINKS, CAMPAIGNS_HOME, CHARACTER_LINKS, DICE_LINK, RULES_LINKS, currentLink } from '#lib/components/nav/links.ts';
+	import { myRole, type CampaignRole } from '#lib/campaigns/api.ts';
 	import IncomingTransmission from '#lib/components/messages/IncomingTransmission.svelte';
 	import { startCampaignRolls } from '#lib/rolls/campaign.svelte.ts';
 	import { page } from '$app/state';
@@ -19,9 +20,27 @@
 	// The top bar (#214): the same for everyone. GM-only places show only while
 	// you're the GM of the campaign you have open.
 	const campaignLinks = $derived(CAMPAIGN_LINKS.filter((link) => !link.gmOnly || gm.isGm));
+
+	// The open campaign's name and places show only once this account is known to
+	// be its member: the saved campaign may be a public one you never joined, or
+	// the last person's on a shared device. Unknown (offline, an error) hides them.
+	let membership = $state<{ campaignId: string; userId: string; role: CampaignRole } | null>(null);
+	$effect(() => {
+		const campaignId = campaign.id;
+		const userId = gm.userId;
+		if (!userId) return;
+		let live = true;
+		void myRole(campaignId, userId).then((role) => {
+			if (live && (role === 'gm' || role === 'player')) membership = { campaignId, userId, role };
+		});
+		return () => (live = false);
+	});
+	const member = $derived(
+		!!gm.userId && (gm.isGm || (membership?.campaignId === campaign.id && membership.userId === gm.userId))
+	);
 	const path = $derived(page.url.pathname);
 	const inCharacters = $derived(currentLink(path, CHARACTER_LINKS));
-	const inCampaign = $derived(currentLink(path, CAMPAIGN_LINKS));
+	const inCampaign = $derived(currentLink(path, [CAMPAIGNS_HOME, ...CAMPAIGN_LINKS]));
 	const inRules = $derived(currentLink(path, RULES_LINKS));
 	const inDice = $derived(currentLink(path, [DICE_LINK]));
 	const atAccount = $derived(path === '/account' || path.startsWith('/account/'));
@@ -32,6 +51,7 @@
 
 	let drawerOpen = $state(false);
 	let menuButton = $state<HTMLButtonElement>();
+	let brand = $state<HTMLAnchorElement>();
 
 	onMount(startGmSession);
 
@@ -51,14 +71,17 @@
 <IncomingTransmission />
 
 {#snippet characterLinks()}<NavLinks heading="Your characters" links={CHARACTER_LINKS} current={inCharacters} />{/snippet}
-{#snippet campaignPlaces()}<NavLinks heading={campaign.name} badge={gmBadge} links={campaignLinks} current={inCampaign} columns />{/snippet}
+{#snippet campaignPlaces()}
+	<NavLinks heading="Campaigns" links={[CAMPAIGNS_HOME]} current={inCampaign} />
+	{#if member}<NavLinks heading={campaign.name} badge={gmBadge} links={campaignLinks} current={inCampaign} columns />{/if}
+{/snippet}
 {#snippet rulesLinks()}<NavLinks heading="Reference" links={RULES_LINKS} current={inRules} />{/snippet}
 
 <!-- One bar for everyone (#214). Laptops: CHARACTERS, CAMPAIGNS and RULES menus,
      DICE and the account menu. Phones: where you are, and ☰ opens the drawer. -->
 <header class="bar">
 	<div class="bar-row">
-		<a href="/" class="brand">CYBRDEK://</a>
+		<a href="/" class="brand" bind:this={brand}>CYBRDEK://</a>
 		<span class="here" aria-hidden="true">{here}</span>
 		<nav class="inline" aria-label="Main">
 			<NavMenu label="CHARACTERS" current={!!inCharacters}>{@render characterLinks()}</NavMenu>
@@ -94,7 +117,7 @@
 	</div>
 </header>
 
-<NavDrawer bind:open={drawerOpen} opener={menuButton}>
+<NavDrawer bind:open={drawerOpen} opener={menuButton} fallback={brand}>
 	<section>{@render characterLinks()}</section>
 	<section>{@render campaignPlaces()}</section>
 	<section>
