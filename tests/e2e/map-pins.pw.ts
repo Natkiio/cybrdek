@@ -1,5 +1,5 @@
+import { openAs, campaignUrl } from './campaign-access.ts';
 import { test, expect, type Page, type Route } from '@playwright/test';
-import { expectCampaign } from './nav.ts';
 
 import { findPlace, expectMapFillsViewport, openLayers, closeLayers } from './map-helpers.ts';
 
@@ -28,6 +28,8 @@ interface Fake {
 }
 
 async function fakeSupabase(page: Page, fake: Fake) {
+	await signedInAs(page, fake.isGm ? 'gm@example.com' : 'player@example.com');
+	await openAs(page, {role:fake.isGm ? 'gm' : 'player'});
 	await page.context().route(/supabase\.co/, async (route: Route) => {
 		const req = route.request();
 		const url = new URL(req.url());
@@ -91,8 +93,8 @@ test('the GM drops a pin, links it to lore and shows it to players', async ({ pa
 	const fake: Fake = { isGm: true, pins: [], posted: [], districtWrites: [] };
 	await fakeSupabase(page, fake);
 	await signedInAs(page, 'gm@example.com');
-	await page.goto('/map');
-	await expectCampaign(page, 'Voyage City', { gm: true });
+	await page.goto(campaignUrl('map'));
+	await expect(page.getByRole('navigation', {name:'Voyage City'}).locator('.badge')).toHaveText('GM');
 
 	await page.getByRole('button', { name: '+ PIN' }).click();
 	await expect(page.getByText('TAP THE MAP…', { exact: true })).toBeVisible();
@@ -120,8 +122,8 @@ test('the GM renames a district; a tap while not placing still selects districts
 	const fake: Fake = { isGm: true, pins: [], posted: [], districtWrites: [] };
 	await fakeSupabase(page, fake);
 	await signedInAs(page, 'gm@example.com');
-	await page.goto('/map');
-	await expectCampaign(page, 'Voyage City', { gm: true });
+	await page.goto(campaignUrl('map'));
+	await expect(page.getByRole('navigation', {name:'Voyage City'}).locator('.badge')).toHaveText('GM');
 
 	await findPlace(page, 'Akiba');
 	await page.getByRole('button', { name: 'EDIT DISTRICT', exact: true }).click();
@@ -142,13 +144,13 @@ test('players see pins and lore links, but no GM tools', async ({ page }) => {
 		districtWrites: []
 	};
 	await fakeSupabase(page, fake);
-	await page.goto('/map');
+	await page.goto(campaignUrl('map'));
 	await expect(page.locator('g.pin')).toHaveCount(1);
 	await expect(page.getByRole('button', { name: '+ PIN' })).toHaveCount(0);
 
 	await findPlace(page, "Topaz's Bar");
 	await expect(page.getByText('Neon dive bar in Central Point.')).toBeVisible();
-	await expect(page.getByRole('link', { name: 'READ LORE →' })).toHaveAttribute('href', '/lore/topazs-bar');
+	await expect(page.getByRole('link', { name: 'READ LORE →' })).toHaveAttribute('href', campaignUrl('lore/topazs-bar'));
 	await expect(page.getByText('EDIT PIN')).toHaveCount(0);
 });
 
@@ -167,7 +169,7 @@ test('tapping a district opens its wards, with each place under its ward', async
 		districtWrites: []
 	};
 	await fakeSupabase(page, fake);
-	await page.goto('/map');
+	await page.goto(campaignUrl('map'));
 	await findPlace(page, 'West Ridge');
 
 	const menu = page.getByRole('region', { name: 'West Ridge district' });
@@ -175,7 +177,7 @@ test('tapping a district opens its wards, with each place under its ward', async
 	const nova = menu.locator('#ward-nova-peak');
 	await expect(nova.getByRole('heading', { name: /Nova Peak/ })).toBeVisible();
 	await expect(nova.getByRole('button', { name: /Bar \/ pub.*Topaz's Bar/ })).toBeVisible();
-	await expect(nova.getByRole('link', { name: 'LORE →' })).toHaveAttribute('href', '/lore/topazs-bar');
+	await expect(nova.getByRole('link', { name: 'LORE →' })).toHaveAttribute('href', campaignUrl('lore/topazs-bar'));
 	await expect(menu.getByRole('heading', { name: 'Elsewhere in West Ridge' })).toBeVisible();
 	await expect(menu.getByRole('button', { name: /Home \(NPC\).*Gecko/ })).toBeVisible();
 	await expect(menu.getByText('Daynedale Diner')).toHaveCount(0);
@@ -199,7 +201,7 @@ for (const width of [390, 1280]) {
 			], posted: [], districtWrites: [] };
 			await fakeSupabase(page, fake);
 			if (isGm) await signedInAs(page, 'gm@example.com');
-			await page.goto('/map');
+			await page.goto(campaignUrl('map'));
 			await expect(page.locator('g.pin')).toHaveCount(isGm ? 2 : 1);
 			await expectMapFillsViewport(page);
 			await expect(page.locator('.map-page').getByRole('button')).toHaveCount(isGm ? 6 : 5);
@@ -239,7 +241,7 @@ test('the GM can move, save and delete a pin through the drawer', async ({ page 
 	const fake: Fake = { isGm: true, pins: [{ id: 'p1', x: 1070, y: 651, label: 'Move me', lore_entry_id: null, visible: false, category: 'other' }], posted: [], districtWrites: [] };
 	await fakeSupabase(page, fake);
 	await signedInAs(page, 'gm@example.com');
-	await page.goto('/map');
+	await page.goto(campaignUrl('map'));
 	await findPlace(page, 'Move me');
 	await page.getByRole('button', { name: 'EDIT PIN', exact: true }).click();
 	await page.getByRole('button', { name: 'MOVE', exact: true }).click();
@@ -262,7 +264,7 @@ test('the GM draws a new ward; it is saved, searchable, and tapping it opens its
 	const fake: Fake = { isGm: true, pins: [], posted: [], districtWrites: [], areas: null };
 	await fakeSupabase(page, fake);
 	await signedInAs(page, 'gm@example.com');
-	await page.goto('/map');
+	await page.goto(campaignUrl('map'));
 	await openLayers(page);
 	await page.getByRole('button', { name: 'EDIT DISTRICTS & WARDS' }).click();
 	const editor = page.getByRole('region', { name: 'Edit districts and wards' });
@@ -305,7 +307,7 @@ test('players get no area editor, but see the saved wards', async ({ page }) => 
 	const fake: Fake = { isGm: false, pins: [], posted: [], districtWrites: [], areas: { areas: [...traced, ward], revision: 3 } };
 	await fakeSupabase(page, fake);
 	await signedInAs(page, 'player@example.com');
-	await page.goto('/map');
+	await page.goto(campaignUrl('map'));
 	await openLayers(page);
 	await expect(page.getByRole('button', { name: 'EDIT DISTRICTS & WARDS' })).toHaveCount(0);
 	await closeLayers(page);

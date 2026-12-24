@@ -1,3 +1,4 @@
+import { openAs, campaignUrl } from './campaign-access.ts';
 import { expect, test } from '@playwright/test';
 import { signedIn } from './signed-in.ts';
 import { newEncounter, type Encounter } from '../../src/lib/combat/encounter.ts';
@@ -35,9 +36,10 @@ test('GM manages private NPC sheets and adds a saved sheet to a fight at phone w
 		}
 		return route.fallback();
 	});
+	await openAs(context, { role: 'gm' });
 	const page = await context.newPage();
 	try {
-		await page.goto('/npcs');
+		await page.goto(campaignUrl('npcs'));
 		await expect(page.getByRole('heading', { name: 'MY NPCS' })).toBeVisible();
 		await page.getByLabel('NAME').fill('My Lookout');
 		await page.getByLabel('REF', { exact: true }).fill('9');
@@ -56,7 +58,7 @@ test('GM manages private NPC sheets and adds a saved sheet to a fight at phone w
 		await expect(page.getByRole('region', { name: 'Saved NPCs' }).getByRole('button')).toHaveCount(1);
 		expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
-		await page.goto('/combat');
+		await page.goto(campaignUrl('combat'));
 		await page.getByRole('button', { name: 'NEW ENCOUNTER' }).click();
 		await expect(page.getByText('FROM MY NPCS')).toBeVisible();
 		await page.getByLabel('SAVED NPC').selectOption({ label: 'My Lookout' });
@@ -70,6 +72,7 @@ test('GM manages private NPC sheets and adds a saved sheet to a fight at phone w
 test('players who run no campaign get no NPCS link', async ({ browser, baseURL }) => {
 	const context = await browser.newContext({ baseURL, viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
 	await signedIn(context); // is_campaign_gm answers false
+	await openAs(context);
 	const page = await context.newPage();
 	try {
 		await page.goto('/characters');
@@ -77,7 +80,7 @@ test('players who run no campaign get no NPCS link', async ({ browser, baseURL }
 		await page.getByRole('button', { name: 'CAMPAIGNS', exact: true }).click();
 		await expect(page.getByRole('link', { name: 'YOUR CAMPAIGNS', exact: true })).toBeVisible();
 		await expect(page.locator('a[href="/npcs"]')).toHaveCount(0);
-		await page.goto('/npcs');
+		await page.goto(campaignUrl('npcs'));
 		await expect(page.getByText('NPC quick sheets are available to the GM.')).toBeVisible();
 	} finally { await context.close(); }
 });

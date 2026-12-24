@@ -1,3 +1,4 @@
+import { openAs, campaignUrl } from './campaign-access.ts';
 import { expect, test } from '@playwright/test';
 import { signedIn } from './signed-in.ts';
 
@@ -13,7 +14,8 @@ test('a published recap renders untrusted Markdown without running HTML', async 
     }]);
     return json([]);
   });
-  await page.goto('/campaigns/timeline');
+  await openAs(page);
+  await page.goto(campaignUrl('timeline'));
   const recap = page.locator('.recap');
   await expect(recap).toContainText('Safe recap');
   expect(await recap.locator('script, [onerror]').count()).toBe(0);

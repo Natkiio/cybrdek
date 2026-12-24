@@ -1,3 +1,4 @@
+import { openAs, campaignUrl } from './campaign-access.ts';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { signedIn } from './signed-in.ts';
 
@@ -31,13 +32,14 @@ async function fake(page: Page, gm = false, initial: ReturnType<typeof live> | n
     if (path.endsWith('/rpc/end_net_live_run')) { state.ends++; state.run = null; return json(null); }
     return route.fallback();
   });
+  await openAs(page, { role: gm ? 'gm' : 'player' });
   return state;
 }
 
 test('GM starts and tracks a shared run from the Architecture screen on a phone', async ({ page }) => {
   await signedIn(page.context(), 'gm');
   const state = await fake(page, true);
-  await page.goto('/net');
+  await page.goto(campaignUrl('net'));
   await expect(page.getByLabel('Live NET tracking')).toContainText('No shared run');
   await page.getByLabel('Live NET tracking').getByRole('link', { name: 'TABLE VIEW' }).click();
   await expect(page.getByRole('heading', { name: 'TABLE VIEW', exact: true })).toBeVisible();
@@ -58,7 +60,7 @@ test('player sees only revealed read-only steps on a laptop', async ({ page }) =
   await page.setViewportSize({ width: 1280, height: 800 });
   await signedIn(page.context(), 'member');
   await fake(page, false, live('entry'));
-  await page.goto('/net/table');
+  await page.goto(campaignUrl('net/table'));
   const path = page.getByRole('list', { name: 'Revealed NET path' });
   await expect(path).toContainText('Entry');
   await expect(path).toContainText('Locked gateway');

@@ -1,3 +1,4 @@
+import { openAs, campaignUrl } from './campaign-access.ts';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { signedIn } from './signed-in.ts';
 
@@ -18,6 +19,7 @@ const rook = {
 };
 
 async function fakeStash(page: Page, loseReplies = false) {
+	await openAs(page);
 	const ops = new Set<string>();
 	const stash = { loseReplies, moves: 0, eb: 200, items: [] as { id: string; name: string; item: Record<string, unknown>; added_at: string }[], ledger: [] as Record<string, unknown>[] };
 	// The account's copy of Rook in the cloud, which the stash functions change.
@@ -111,7 +113,7 @@ test('a player moves eb and an item through the stash on a phone', async ({ page
 	await signedIn(page.context());
 	const stash = await fakeStash(page);
 	await seed(page);
-	await page.goto('/campaigns/stash');
+	await page.goto(campaignUrl('stash'));
 
 	await expect(page.getByRole('heading', { name: 'PARTY STASH' })).toBeVisible();
 	await expect(page.getByText('1,000 eb on hand.')).toBeVisible();
@@ -150,7 +152,7 @@ test('a player moves eb and an item through the stash on a phone', async ({ page
 test('loot can be added without a character', async ({ page }) => {
 	await signedIn(page.context());
 	await fakeStash(page);
-	await page.goto('/campaigns/stash');
+	await page.goto(campaignUrl('stash'));
 	await page.getByLabel('Loot name').fill('Corp ID card');
 	await page.getByLabel('Quantity').fill('2');
 	await page.getByRole('button', { name: 'ADD LOOT' }).click();
@@ -163,7 +165,7 @@ test('a move the server made whose reply was lost still reaches the sheet', asyn
 	await signedIn(page.context());
 	const stash = await fakeStash(page, true);
 	await seed(page);
-	await page.goto('/campaigns/stash');
+	await page.goto(campaignUrl('stash'));
 	await expect(page.getByText('1,000 eb on hand.')).toBeVisible();
 	await page.getByLabel('Amount of eb').fill('300');
 	await page.getByRole('button', { name: 'PUT IN' }).first().click();
