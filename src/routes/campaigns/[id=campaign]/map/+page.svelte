@@ -615,6 +615,8 @@
 
 <style>
 	:global(.shell:has(.map-page)) { max-width: none; padding: 0; }
+	/* The map runs edge to edge, so the campaign bar (#214) brings its own spacing. */
+	:global(.shell:has(.map-page) .campaign-bar) { margin: 0; padding: 0.6rem 0.75rem 0; }
 	.map-page { height: calc(100dvh - var(--site-header-height)); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
 	.head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.4rem 0.75rem; background: var(--bg-0); border-bottom: 1px solid var(--frame-dim); }
 	h1 { margin: 0; font-size: clamp(0.8rem, 2vw, 1.2rem); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
