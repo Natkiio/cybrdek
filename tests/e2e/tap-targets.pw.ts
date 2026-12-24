@@ -1,4 +1,6 @@
 import { test, expect } from '@playwright/test';
+import { signedIn } from './signed-in.ts';
+import { campaignUrl, openAs } from './campaign-access.ts';
 
 // #101 quick wins: the nav's order (#214), and the controls the layout audit
 // measured are at least 44px tall.
@@ -18,7 +20,9 @@ test('the main reference link and the lore filters are 44px tap targets', async 
 	await page.goto('/rules');
 	const link = page.getByRole('link', { name: 'NET RULES QUICK REFERENCE →' });
 	expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-	await page.goto('/lore');
+	await signedIn(page.context());
+	await openAs(page); // lore lives in a campaign (#214)
+	await page.goto(campaignUrl('lore'));
 	const filter = page.getByRole('group', { name: 'Filter by type' }).getByRole('button').first();
 	expect((await filter.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 });

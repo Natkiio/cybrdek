@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { signedIn } from './signed-in.ts';
+import { campaignUrl, openAs } from './campaign-access.ts';
 
 test('a player creates, edits, shares and deletes a journal entry on a phone', async ({ page }) => {
 	await page.setViewportSize({ width: 360, height: 800 });
@@ -33,7 +34,8 @@ test('a player creates, edits, shares and deletes a journal entry on a phone', a
 		return json([]);
 	});
 
-	await page.goto('/journal');
+	await openAs(page);
+	await page.goto(campaignUrl('journal'));
 	await expect(page.getByRole('heading', { name: 'JOURNAL' })).toBeVisible();
 	await page.getByRole('button', { name: 'NEW ENTRY' }).click();
 	await expect(page.getByLabel('TITLE')).toHaveValue('Untitled entry');
@@ -55,7 +57,8 @@ test('a player creates, edits, shares and deletes a journal entry on a phone', a
 
 test('signed-out visitors get a sign-in link', async ({ page }) => {
 	await page.context().route(/supabase\.co/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
-	await page.goto('/journal');
+	await openAs(page);
+	await page.goto(campaignUrl('journal'));
 	const link = page.getByRole('link', { name: 'SIGN IN', exact: true }).last();
 	await expect(link).toHaveAttribute('href', '/account');
 	await expect(link).toHaveCSS('min-height', '44px');
@@ -71,7 +74,8 @@ test('leaving the page mid-autosave still saves the last words', async ({ page }
 		if (request.method() === 'PATCH') Object.assign(row, JSON.parse(request.postData() ?? '{}'));
 		return json(request.method() === 'GET' ? [row] : row);
 	});
-	await page.goto('/journal');
+	await openAs(page);
+	await page.goto(campaignUrl('journal'));
 	await page.getByRole('button', { name: /Notes/ }).click();
 	await page.getByLabel('BODY').fill('Last line before leaving.');
 	await page.getByRole('link', { name: 'CYBRDEK://' }).click(); // well inside the 600ms debounce

@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { campaignUrl } from './campaign-access.ts';
 
 // The live GM dashboard (#53). Supabase is faked; who may read what is tested
 // on real Postgres in tests/db/characters.test.ts. Realtime isn't faked here:
@@ -94,7 +95,7 @@ test('the GM sees each character live: HP, wound, SP, STATs and injuries, and ca
 		{ ...row('p2', 'm', 'Moss', GAME), data: { ...sheet('m', 'Moss'), skills: { handgun: 4, athletics: 2 } } }
 	];
 	await setup(page, { user: 'gm', role: 'gm', rows });
-	await page.goto('/campaigns/party');
+	await page.goto(campaignUrl('party', GAME));
 	const vex = page.locator('article.card').filter({ hasText: 'Vex' });
 	await expect(vex).toContainText('HP 10/40');
 	await expect(vex).toContainText('Seriously Wounded');
@@ -115,7 +116,7 @@ test('the GM sees each character live: HP, wound, SP, STATs and injuries, and ca
 test('changes reach the dashboard without a reload', async ({ page }) => {
 	const rows = [row('p1', 'v', 'Vex', GAME)];
 	const fake = await setup(page, { user: 'gm', role: 'gm', rows });
-	await page.goto('/campaigns/party');
+	await page.goto(campaignUrl('party', GAME));
 	await expect(page.locator('article.card')).toContainText('Unhurt');
 	rows[0].data = sheet('v', 'Vex', { currentHp: 0 });
 	rows.push(row('p2', 'n', 'Newcomer', GAME));
@@ -128,7 +129,7 @@ test('changes reach the dashboard without a reload', async ({ page }) => {
 
 test('a player of the campaign gets no dashboard and asks for no characters', async ({ page }) => {
 	const fake = await setup(page, { user: 'p1', role: 'player', rows: [row('p2', 'm', 'Moss', GAME)] });
-	await page.goto('/campaigns/party');
+	await page.goto(campaignUrl('party', GAME));
 	await expect(page.getByText("Only this campaign's GM can see the party dashboard.")).toBeVisible();
 	await page.waitForTimeout(300);
 	await expect(page.getByText('Moss')).toHaveCount(0);
@@ -137,8 +138,8 @@ test('a player of the campaign gets no dashboard and asks for no characters', as
 
 test('the GM reaches the dashboard from the party panel', async ({ page }) => {
 	await setup(page, { user: 'gm', role: 'gm', rows: [row('p1', 'v', 'Vex', GAME)] });
-	await page.goto('/campaigns');
+	await page.goto(campaignUrl('', GAME));
 	await page.getByRole('link', { name: 'OPEN LIVE DASHBOARD →' }).click();
-	await expect(page).toHaveURL(/\/campaigns\/party$/);
+	await expect(page).toHaveURL(new RegExp(`${campaignUrl('party', GAME)}$`));
 	await expect(page.locator('article.card')).toContainText('Vex');
 });
