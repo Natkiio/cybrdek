@@ -83,12 +83,14 @@
 	let showPins = $state(true);
 	let mapFocus = $state<MapFocus | null>(null);
 	let headerHeight = $state(0);
+	let mapPage = $state<HTMLDivElement>();
 	onMount(() => {
-		const header = document.querySelector('header.bar');
-		if (!header) return;
-		const measure = () => headerHeight = header.getBoundingClientRect().height;
+		// The map fills the screen from where it starts: below the site bar, the
+		// campaign bar (#214) and their margins.
+		const bars = [...document.querySelectorAll('header.bar, nav.campaign-bar')];
+		const measure = () => headerHeight = mapPage ? mapPage.getBoundingClientRect().top + window.scrollY : 0;
 		const observer = new ResizeObserver(measure);
-		observer.observe(header);
+		for (const bar of bars) observer.observe(bar);
 		measure();
 		return () => observer.disconnect();
 	});
@@ -450,7 +452,7 @@
 
 <svelte:head><title>{campaign.name} MAP // CYBRDEK</title></svelte:head>
 
-<div class="map-page" style:--site-header-height="{headerHeight}px">
+<div class="map-page" bind:this={mapPage} style:--site-header-height="{headerHeight}px">
 	<div class="head">
 		<h1 title={currentMap?.name ?? campaign.name}>{currentMap?.name ?? campaign.name}</h1>
 		<button type="button" aria-haspopup="dialog" onclick={() => drawer = 'layers'}>LAYERS</button>

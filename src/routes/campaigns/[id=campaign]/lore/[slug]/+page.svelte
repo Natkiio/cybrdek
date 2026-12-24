@@ -22,7 +22,7 @@
 	const slug = $derived(page.params.slug ?? '');
 	const entry = $derived(entries.find((e) => e.slug === slug));
 	const known = $derived(new Set(entries.map((e) => e.slug)));
-	const html = $derived(entry ? renderBody(entry.body, known) : '');
+	const html = $derived(entry ? renderBody(entry.body, known, campaignPath(campaign.id, 'lore')) : '');
 	const linkedFrom = $derived(entry ? backlinks(entries, entry.slug) : []);
 
 	const latest = latestOnly();

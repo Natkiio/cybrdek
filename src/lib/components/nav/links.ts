@@ -29,6 +29,7 @@ export const CAMPAIGN_PLACES: CampaignPlace[] = [
 	{ place: 'party', label: 'PARTY' },
 	{ place: 'map', label: 'MAP' },
 	{ place: 'battle', label: 'BATTLE' },
+	{ place: 'dice', label: 'DICE' },
 	{ place: 'combat', label: 'COMBAT' },
 	{ place: 'net', label: 'NET' },
 	{ place: 'lore', label: 'LORE' },

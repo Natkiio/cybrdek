@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { campaignPath } from '#lib/campaigns/paths.ts';
   import Panel from '#lib/components/Panel.svelte';
   import { campaign } from '#lib/campaigns/current.svelte.ts';
   import { gm } from '#lib/supabase/gm.svelte.ts';
@@ -82,7 +83,7 @@
             <button type="button" onclick={() => (editing = null)}>CANCEL</button>
           </div>
         {:else}
-          {#if session.recap}<div class="recap">{@html renderBody(session.recap.body, known)}</div>{:else}<p class="dim">NO RECAP YET</p>{/if}
+          {#if session.recap}<div class="recap">{@html renderBody(session.recap.body, known, campaignPath(campaign.id, 'lore'))}</div>{:else}<p class="dim">NO RECAP YET</p>{/if}
           {#if gm.isGm}<div class="actions"><button type="button" onclick={() => startEdit(session)}>{session.recap ? 'EDIT RECAP' : 'WRITE RECAP'}</button>{#if session.recap?.published_at}<button type="button" disabled={busy} onclick={() => unpublish(session)}>UNPUBLISH</button>{/if}</div>{/if}
         {/if}
       </Panel>
