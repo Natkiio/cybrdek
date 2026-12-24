@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { expectCampaign } from './nav.ts';
 
 import { findPlace, expectMapFillsViewport, openLayers, closeLayers } from './map-helpers.ts';
 
@@ -91,7 +92,7 @@ test('the GM drops a pin, links it to lore and shows it to players', async ({ pa
 	await fakeSupabase(page, fake);
 	await signedInAs(page, 'gm@example.com');
 	await page.goto('/map');
-	await expect(page.getByRole('link', { name: 'GM MODE' })).toBeVisible();
+	await expectCampaign(page, 'Voyage City', { gm: true });
 
 	await page.getByRole('button', { name: '+ PIN' }).click();
 	await expect(page.getByText('TAP THE MAP…', { exact: true })).toBeVisible();
@@ -120,7 +121,7 @@ test('the GM renames a district; a tap while not placing still selects districts
 	await fakeSupabase(page, fake);
 	await signedInAs(page, 'gm@example.com');
 	await page.goto('/map');
-	await expect(page.getByRole('link', { name: 'GM MODE' })).toBeVisible();
+	await expectCampaign(page, 'Voyage City', { gm: true });
 
 	await findPlace(page, 'Akiba');
 	await page.getByRole('button', { name: 'EDIT DISTRICT', exact: true }).click();

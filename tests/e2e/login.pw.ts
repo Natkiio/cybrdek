@@ -106,7 +106,6 @@ test('a new player creates an account from an invite and joins, with no email', 
 	await expect(page.getByLabel('Campaign display name')).toHaveValue('');
 	await page.getByRole('button', { name: 'SKIP FOR NOW' }).click();
 	await expect(page).toHaveURL(/\/campaigns$/);
-	await expect(page.getByRole('link', { name: 'CAMPAIGN: Friend Game' })).toBeVisible();
 	expect(fake.accounts['player@example.com']).toBe('long-enough');
 	expect(fake.joined).toEqual(['abc123']);
 });
@@ -275,11 +274,9 @@ for (const [name, size] of [
 		await page.getByRole('tab', { name: 'LOG IN' }).click();
 		await page.getByRole('button', { name: 'Forgot password?' }).click();
 		await reachable([page.getByLabel('Email'), page.getByRole('button', { name: 'SEND RESET LINK' }), page.getByRole('button', { name: '← Back to log in' }), notice]);
-		// Nothing in the login page runs off the side. (The shared top bar is
-		// left out: at 150% its menu button overflows on every page, which the
-		// nav rethink will deal with.)
+		// Nothing in the login page or the top bar runs off the side (#214 fixed the bar).
 		const wide = await page.evaluate(() =>
-			[...document.querySelectorAll('.moon-stage .panel *')].filter((el) => el.getBoundingClientRect().right > innerWidth + 0.5).length
+			[...document.querySelectorAll('.moon-stage .panel *, .bar *')].filter((el) => el.getBoundingClientRect().right > innerWidth + 0.5).length
 		);
 		expect(wide).toBe(0);
 	});

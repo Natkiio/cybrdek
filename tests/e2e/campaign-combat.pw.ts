@@ -176,9 +176,10 @@ test('membership revocation clears the fight; signing out restores an independen
 		cloud.member = false; cloud.emit();
 		await expect(player.page.getByText('Private campaign enemy')).toHaveCount(0);
 		await expect(player.page.getByRole('alert')).toContainText('membership');
-		await player.page.getByRole('link', { name: 'SIGNED IN', exact: true }).click();
+		await goToSection(player.page, 'ACCOUNT SETTINGS');
 		await player.page.getByRole('button', { name: 'SIGN OUT' }).click();
-		await goToSection(player.page, 'COMBAT');
+		await expect(player.page.getByRole('link', { name: 'SIGN IN', exact: true })).toBeVisible(); // signed out
+		await player.page.goto('/combat'); // no campaign shortcuts in the menu once signed out (#214)
 		await expect(player.page.getByLabel('NPC NAME')).toBeVisible();
 		await expect(player.page.getByText('Private campaign enemy')).toHaveCount(0);
 	} finally { await player.context.close(); }
