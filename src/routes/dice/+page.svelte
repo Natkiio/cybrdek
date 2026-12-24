@@ -3,7 +3,7 @@
 </script>
 
 <h1>DICE</h1>
-<p class="dim">Private to this device. To roll for your campaign, use DICE inside it.</p>
+<p class="dim">D10-based dice roller.</p>
 
 <DiceRoller />
 
