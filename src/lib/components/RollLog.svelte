@@ -10,7 +10,7 @@
 	import { discord, postToDiscord, refreshDiscord } from '#lib/discord/api.svelte.ts';
 
 	// Only the last 5 rolls, everywhere: more gets cluttered (owner, #101).
-	let { characterId, limit = 5, secondaryControls = false }: { characterId?: string; limit?: number; secondaryControls?: boolean } = $props();
+	let { canHide = gm.isGm, campaignId = campaign.id, characterId, limit = 5, secondaryControls = false }: { canHide?: boolean; campaignId?: string | null; characterId?: string; limit?: number; secondaryControls?: boolean } = $props();
 	let confirmingClear = $state(false);
 	let soundEnabled = $state(false);
 	$effect(() => { soundEnabled = readSoundEnabled(); });
@@ -23,20 +23,21 @@
 
 	// POST on your own shared rolls when the GM has connected Discord (#86).
 	$effect(() => {
-		if (sharedRolls.member && gm.userId) void refreshDiscord(campaign.id);
+		if (campaignId && sharedRolls.member && gm.userId) void refreshDiscord(campaignId);
 	});
 	let posting = $state<string | null>(null);
 	let posted = $state<Record<string, string>>({}); // roll id → what happened
 	async function post(id: string) {
+		if (!campaignId) return;
 		posting = id;
-		const problem = await postToDiscord(campaign.id, 'roll', id);
+		const problem = await postToDiscord(campaignId, 'roll', id);
 		posting = null;
 		posted[id] = problem ?? 'POSTED';
 	}
-	const canPost = (entry: RollEntry | CampaignRoll) => discord.enabled && discord.campaignId === campaign.id && showingCampaign
+	const canPost = (entry: RollEntry | CampaignRoll) => discord.enabled && discord.campaignId === campaignId && showingCampaign
 		&& 'userId' in entry && entry.userId === gm.userId && !entry.hidden
 		&& !sharedRolls.pendingEntries.some((pending) => pending.id === entry.id);
-	let showingCampaign = $derived(campaignView && sharedRolls.member && CAMPAIGN_ROLLS_ALWAYS_VISIBLE);
+	let showingCampaign = $derived(!!campaignId && campaignView && sharedRolls.member && CAMPAIGN_ROLLS_ALWAYS_VISIBLE);
 	let campaignEntries = $derived([
 		...sharedRolls.pendingEntries,
 		...sharedRolls.entries.filter((entry) => !sharedRolls.pendingEntries.some((pending) => pending.id === entry.id))
@@ -59,12 +60,12 @@
 </script>
 
 {#snippet viewControls()}
-	{#if sharedRolls.member && CAMPAIGN_ROLLS_ALWAYS_VISIBLE}
+	{#if campaignId && sharedRolls.member && CAMPAIGN_ROLLS_ALWAYS_VISIBLE}
 		<div class="actions">
 			<button type="button" aria-pressed={showingCampaign} onclick={() => (campaignView = true)}>CAMPAIGN</button>
 			<button type="button" aria-pressed={!showingCampaign} onclick={() => (campaignView = false)}>DEVICE</button>
 		</div>
-		{#if gm.isGm && GM_HIDDEN_ROLLS}
+		{#if canHide && GM_HIDDEN_ROLLS}
 			<label class="visibility"><input type="checkbox" bind:checked={sharedRolls.hidden} /> HIDE MY NEXT ROLLS (GM ONLY)</label>
 		{/if}
 	{/if}
@@ -84,9 +85,9 @@
 
 <Panel title="ROLL LOG">
 	{#if !secondaryControls}{@render viewControls()}{:else if entries.length}<p class="source">{showingCampaign ? 'CAMPAIGN' : 'DEVICE'} · LATEST RESULT</p>{/if}
-	{#if gm.userId && sharedRolls.status}<p class="empty" role="status">{sharedRolls.status}</p>{/if}
-	{#if sharedRolls.rejected}<p class="empty" role="status">{sharedRolls.rejected} roll(s) could not be shared. They remain in the device log.</p>{/if}
-	{#if sharedRolls.pending}<p class="empty">{sharedRolls.pending} campaign roll(s) waiting to send.</p>{/if}
+	{#if campaignId && gm.userId && sharedRolls.status}<p class="empty" role="status">{sharedRolls.status}</p>{/if}
+	{#if campaignId && sharedRolls.rejected}<p class="empty" role="status">{sharedRolls.rejected} roll(s) could not be shared. They remain in the device log.</p>{/if}
+	{#if campaignId && sharedRolls.pending}<p class="empty">{sharedRolls.pending} campaign roll(s) waiting to send.</p>{/if}
 	{#if entries.length === 0}
 		<p class="empty">No rolls yet.</p>
 	{:else}

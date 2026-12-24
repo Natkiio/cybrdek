@@ -30,11 +30,12 @@ export function withRoles(
 export const inviteLink = (origin: string, code: string) => `${origin}/join/${code}`;
 
 export async function listCampaigns(userId: string | null): Promise<CampaignListing[]> {
+	if (!userId) return [];
 	const { data, error } = await supabase().from('campaigns').select('id,name,is_public');
 	if (error || !data) return [];
-	if (!userId) return withRoles(data as CampaignRow[], []);
+
 	const members = await supabase().from('campaign_members').select('campaign_id,role').eq('user_id', userId);
-	return withRoles(data as CampaignRow[], (members.data ?? []) as { campaign_id: string; role: CampaignRole }[]);
+	return withRoles(data as CampaignRow[], (members.data ?? []) as { campaign_id: string; role: CampaignRole }[]).filter(c => c.role !== null);
 }
 
 export async function createCampaign(name: string): Promise<{ id: string } | { error: string }> {

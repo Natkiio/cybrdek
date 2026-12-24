@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { campaignPath } from '#lib/campaigns/paths.ts';
 	// Cash on hand and monthly living costs (#79). The player names and prices
 	// each cost; PAY A MONTH takes the total out of cash and moves the due date on.
 	import Panel from '#lib/components/Panel.svelte';
@@ -16,11 +17,13 @@
 	} from '#lib/rulesets/red/upkeep.ts';
 
 	let {
+		campaignId,
 		eb,
 		upkeep,
 		today,
 		onchange
 	}: {
+		campaignId: string | null;
 		eb: number;
 		upkeep: Upkeep;
 		today: string; // YYYY-MM-DD
@@ -157,7 +160,7 @@
 			{/each}
 		</ul>
 	{/if}
-	<p class="stash-link"><a href="/campaigns/stash">PARTY STASH →</a></p>
+	{#if campaignId}<p class="stash-link"><a href={campaignPath(campaignId, 'stash')}>PARTY STASH →</a></p>{/if}
 </Panel>
 
 <style>

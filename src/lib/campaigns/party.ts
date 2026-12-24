@@ -80,6 +80,14 @@ export function summarise(key: string, data: unknown): PartyMember | undefined {
 	};
 }
 
+/** Resolve only the assignment of this owner's sheet. Device-only sheets have none. */
+export async function characterCampaign(owner: string, id: string): Promise<string | null> {
+	const { data, error } = await supabase().from('characters').select('campaign_id')
+		.eq('user_id', owner).eq('id', id).is('deleted_at', null)
+		.abortSignal(AbortSignal.timeout(TIMEOUT_MS)).maybeSingle();
+	return !error && typeof data?.campaign_id === 'string' ? data.campaign_id : null;
+}
+
 /** This player's characters in the cloud. */
 export async function listMyCharacters(userId: string): Promise<MyCharacter[] | { error: string }> {
 	const { data, error } = await supabase()
