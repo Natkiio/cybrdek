@@ -59,7 +59,7 @@ async function fakeSupabase(page: Page, fake: Fake) {
 			fake.pins = [...fake.pins.filter(p => p.id !== row.id), row];
 			return json(row, 201); // .single() asks for one object
 		}
-		return json({});
+		return json(url.pathname.includes("/auth/") ? {} : []);
 	});
 }
 

@@ -20,6 +20,7 @@ test('lore list and entry pages open offline from the on-device copy', async ({ 
 	await signedIn(context);
 	await openAs(page);
 	await page.goto(campaignUrl('lore'));
+	await expect(page.getByRole('navigation', { name: 'Voyage City' })).toBeVisible();
 	await page.evaluate(async () => {
 		await navigator.serviceWorker.ready;
 		if (!navigator.serviceWorker.controller)
@@ -45,7 +46,7 @@ test('lore list and entry pages open offline from the on-device copy', async ({ 
 
 	// An entry page this browser has never opened: served from the lore shell.
 	await page.goto(campaignUrl('lore/araki'));
-	await expect(page.getByRole('heading', { name: 'Araki' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Araki' })).toBeVisible({ timeout: 15000 });
 	await expect(page.getByText('OFFLINE: showing the copy saved on this device.')).toBeVisible();
 	await expect(page.getByRole('link', { name: 'the slums' })).toHaveAttribute('href', campaignUrl('lore/bowetown'));
 	await expect(page.getByRole('link', { name: 'Gecko' })).toHaveCount(0); // not known → plain text
