@@ -1,3 +1,4 @@
+import { openAs, campaignUrl } from './campaign-access.ts';
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import { PGlite } from '@electric-sql/pglite';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -111,9 +112,10 @@ async function connect(context: BrowserContext, user: string) {
 		else return json([]);
 		return result.code ? json({ code: result.code, message: 'Rejected' }, 400) : json(result.data);
 	});
+	await openAs(context, { role: user === GM ? 'gm' : 'player' });
 }
 async function open(page: Page) {
-	await page.goto('/net');
+	await page.goto(campaignUrl('net'));
 	await expect(page.getByRole('heading', { name: 'NET ARCHITECTURES', exact: true })).toBeVisible();
 	await expect(page.getByText('LOADING…', { exact: true })).toHaveCount(0);
 }
