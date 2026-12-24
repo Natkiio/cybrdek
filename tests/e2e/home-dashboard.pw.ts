@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { signedIn } from './signed-in.ts';
+import { campaignUrl, openAs } from './campaign-access.ts';
 
 // The home dashboard (#101). The dashboard is signed-in
 // Home (signed out shows only the splash, #198), so a fake player is signed in
@@ -57,8 +58,15 @@ test('with no character, home offers to make one; next-up links go where they sa
 	const card = page.getByRole('region', { name: 'Your character' });
 	await expect(card).toContainText('No character on this device yet.');
 	await expect(card.getByRole('link', { name: '+ MAKE A CHARACTER' })).toHaveAttribute('href', '/characters/new');
-	for (const [label, href] of [['COMBAT', '/combat'], ['MAP', '/map'], ['DICE', '/dice'], ['LORE', '/lore']]) {
-		await expect(page.getByRole('region', { name: 'NEXT UP' }).getByRole('link', { name: new RegExp(`^${label}`) })).toHaveAttribute('href', href);
+	// No campaign opened yet: only the private Dice; campaign places need one (#214).
+	const next = page.getByRole('region', { name: 'NEXT UP' });
+	await expect(next.getByRole('link', { name: /^DICE/ })).toHaveAttribute('href', '/dice');
+	for (const label of ['COMBAT', 'MAP', 'LORE']) await expect(next.getByRole('link', { name: new RegExp(`^${label}`) })).toHaveCount(0);
+	// After opening one, they go to its pages.
+	await openAs(page);
+	await page.reload();
+	for (const [label, place] of [['COMBAT', 'combat'], ['MAP', 'map'], ['LORE', 'lore']]) {
+		await expect(next.getByRole('link', { name: new RegExp(`^${label}`) })).toHaveAttribute('href', campaignUrl(place));
 	}
 });
 

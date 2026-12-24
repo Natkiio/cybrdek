@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { campaignUrl } from './campaign-access.ts';
 
 test.use({ reducedMotion: 'reduce', serviceWorkers: 'block' });
 const AUTH = 'sb-hntlvhspyllaaidvxlox-auth-token';
@@ -69,18 +70,12 @@ for (const width of [390, 1280]) {
 		await page.reload();
 		await expect(card).toContainText('Vex');
 		await expect(card.getByRole('link', { name: 'SHEET →', exact: true })).toHaveAttribute('href', '/characters/vex');
+		// Home's roll log is this device's only (#214): campaign rolls live in the campaign.
 		const log = page.locator('section.panel').filter({ hasText: 'ROLL LOG' });
-		await expect(log.locator('li.latest')).toContainText('Latest Handgun'); // signed in: the campaign's latest result first
-		await expect(log.getByRole('button', { name: 'CLEAR', exact: true })).not.toBeVisible();
-		const settings = log.getByText('ROLL LOG SETTINGS', { exact: true });
-		expect((await settings.boundingBox())!.y).toBeGreaterThan((await log.locator('li').first().boundingBox())!.y);
-		await settings.click();
-		await log.getByRole('button', { name: 'DEVICE', exact: true }).click();
 		await expect(log.locator('li.latest')).toContainText('Local d6');
-		await log.getByRole('button', { name: 'CLEAR', exact: true }).click();
-		await log.getByRole('button', { name: 'NO', exact: true }).click();
-		await expect(log.locator('li')).toHaveCount(1);
-		await expect(page.getByRole('region', { name: 'NEXT UP' }).getByRole('link', { name: /^MAP/ })).toHaveAttribute('href', '/map');
+		await expect(log).not.toContainText('Latest Handgun');
+		await expect(log.getByRole('button', { name: 'CAMPAIGN', exact: true })).toHaveCount(0);
+		await expect(page.getByRole('region', { name: 'NEXT UP' }).getByRole('link', { name: /^MAP/ })).toHaveAttribute('href', campaignUrl('map', GAME));
 		for (const target of await card.locator('a, summary').all()) expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 		expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 		expect(fake.writes).toEqual([]);
@@ -118,24 +113,17 @@ for (const width of [390, 1280]) {
 	});
 }
 
-test('GM task leads with combat while the latest campaign result precedes settings', async ({ page }) => {
+test('the GM task links to the last campaign\'s fight; home keeps rolls on the device', async ({ page }) => {
 	await setup(page, USER, true);
 	await page.goto('/');
 	const next = page.getByRole('region', { name: 'NEXT UP' });
-	await expect(next.getByRole('link', { name: 'RUN COMBAT →' })).toHaveAttribute('href', '/combat');
+	await expect(next.getByRole('link', { name: 'RUN COMBAT →' })).toHaveAttribute('href', campaignUrl('combat', GAME));
+	await expect(next).toContainText('Last opened: Midnight Table');
 	await expect(next.locator('a.primary')).toHaveCount(1);
 	const log = page.locator('section.panel').filter({ hasText: 'ROLL LOG' });
-	await expect(log.locator('li.latest')).toContainText('Latest Handgun');
-	await expect(log.getByRole('button', { name: 'DEVICE', exact: true })).not.toBeVisible();
-	await log.getByText('ROLL LOG SETTINGS', { exact: true }).click();
-	await log.getByLabel('HIDE MY NEXT ROLLS (GM ONLY)').check();
-	await log.getByRole('button', { name: 'DEVICE', exact: true }).click();
 	await expect(log.locator('li.latest')).toContainText('Local d6');
-	await log.getByRole('button', { name: 'CLEAR', exact: true }).click();
-	await log.getByRole('button', { name: 'YES', exact: true }).click();
-	await expect(log.getByText('No rolls yet.', { exact: true })).toBeVisible();
+	await expect(log.getByLabel('HIDE MY NEXT ROLLS (GM ONLY)')).toHaveCount(0);
 });
-
 
 test('a deleted resume choice falls back to an available runner', async ({ page }) => {
 	await setup(page);
