@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { campaignPath } from '#lib/campaigns/paths.ts';
+	import { campaign } from '#lib/campaigns/current.svelte.ts';
 	import { onMount } from 'svelte';
 	import Panel from '#lib/components/Panel.svelte';
 	import { listEntries } from '#lib/lore/api.ts';
@@ -45,7 +47,7 @@
 
 <div class="head">
 	<h1>LORE DATABASE</h1>
-	{#if gm.isGm}<a class="button new" href="/lore/new">+ NEW ENTRY</a>{/if}
+	{#if gm.isGm}<a class="button new" href={campaignPath(campaign.id, 'lore/new')}>+ NEW ENTRY</a>{/if}
 </div>
 
 {#if offline}<p class="warn">OFFLINE: showing the copy saved on this device.</p>{/if}
@@ -74,7 +76,7 @@
 	<ul class="entries">
 		{#each shown as e (e.id)}
 			<li>
-				<a href="/lore/{e.slug}">
+				<a href={campaignPath(campaign.id, `lore/${e.slug}`)}>
 					<span class="title">{e.title}</span>
 					<span class="type">{LORE_TYPE_LABELS[e.type]}</span>
 					{#if !e.visible}<span class="hidden">GM ONLY</span>{/if}

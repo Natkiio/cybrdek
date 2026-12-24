@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { campaignPath } from '#lib/campaigns/paths.ts';
+	import { campaign } from '#lib/campaigns/current.svelte.ts';
 	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -59,7 +61,7 @@
 		const problem = await deleteEntry(entry.id);
 		busy = false;
 		if (problem) error = problem;
-		else void goto('/lore');
+		else void goto(campaignPath(campaign.id, 'lore'));
 	}
 </script>
 
@@ -67,7 +69,7 @@
 	<title>{entry?.title ?? 'LORE'} // CYBRDEK</title>
 </svelte:head>
 
-<p><a class="back" href="/lore">← LORE</a></p>
+<p><a class="back" href={campaignPath(campaign.id, 'lore')}>← LORE</a></p>
 
 {#if offline}<p class="warn">OFFLINE: showing the copy saved on this device.</p>{/if}
 
@@ -87,7 +89,7 @@
 
 	{#if gm.isGm}
 		<div class="gm-bar">
-			<a class="button" href="/lore/{entry.slug}/edit">EDIT</a>
+			<a class="button" href={campaignPath(campaign.id, `lore/${entry.slug}/edit`)}>EDIT</a>
 			<button type="button" disabled={busy} onclick={toggleVisible}>
 				{entry.visible ? 'HIDE FROM PLAYERS' : 'SHOW TO PLAYERS'}
 			</button>
@@ -112,7 +114,7 @@
 		<Panel title="LINKED FROM">
 			<ul class="links">
 				{#each linkedFrom as e (e.id)}
-					<li><a href="/lore/{e.slug}">{e.title}</a> <span class="type">{LORE_TYPE_LABELS[e.type]}</span></li>
+					<li><a href={campaignPath(campaign.id, `lore/${e.slug}`)}>{e.title}</a> <span class="type">{LORE_TYPE_LABELS[e.type]}</span></li>
 				{/each}
 			</ul>
 		</Panel>

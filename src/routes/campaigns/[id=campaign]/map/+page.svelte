@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { campaignPath } from '#lib/campaigns/paths.ts';
 	import { onMount, untrack } from 'svelte';
 	import Panel from '#lib/components/Panel.svelte';
 	import MapDrawer from '#lib/components/map/MapDrawer.svelte';
@@ -514,7 +515,7 @@
 					<h2>{selectedParty.label}</h2>
 					{#if selectedParty.note}<p>{selectedParty.note}</p>{/if}
 					<div class="card-actions">
-						{#if selectedPartyLore}<a class="read" href="/lore/{selectedPartyLore.slug}">READ LORE →</a>{/if}
+						{#if selectedPartyLore}<a class="read" href={campaignPath(campaign.id, `lore/${selectedPartyLore.slug}`)}>READ LORE →</a>{/if}
 						{#if selectedParty.author_id === gm.userId}<button type="button" onclick={() => editPartyPin(selectedParty)}>EDIT PARTY PIN</button>{/if}
 					</div>
 				</aside>
@@ -526,7 +527,7 @@
 					{#if !selectedPin.visible}<p class="dim">GM ONLY</p>{/if}
 					{#if selectedPinLore?.summary}<p>{selectedPinLore.summary}</p>{/if}
 					<div class="card-actions">
-						{#if selectedPinLore}<a class="read" href="/lore/{selectedPinLore.slug}">READ LORE →</a>{/if}
+						{#if selectedPinLore}<a class="read" href={campaignPath(campaign.id, `lore/${selectedPinLore.slug}`)}>READ LORE →</a>{/if}
 						{#if selectedPin.category === 'shop'}<button type="button" aria-haspopup="dialog" onclick={() => drawer = 'shop'}>[ SHOP ]</button>{/if}
 						{#if gm.isGm}<button type="button" onclick={() => editPin(selectedPin)}>EDIT PIN</button>{/if}
 					</div>

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { campaignPath } from '#lib/campaigns/paths.ts';
+	import { campaign } from '#lib/campaigns/current.svelte.ts';
   import { readArchitectures } from '#lib/net/api.ts';
   import { endLiveRun, readLiveRun, startLiveRun, watchLiveRun, type LiveRun } from '#lib/net/live.ts';
   import { listParty, type PartyMember } from '#lib/campaigns/party.ts';
@@ -69,7 +71,7 @@
     <strong>LIVE NET RUN</strong>
     {#if run}<span>{run.runnerName} · {run.jackedIn ? (run.positionLabel ?? 'Position unrevealed') : 'Waiting to Jack In'} · {run.spent} NET Actions spent</span>
     {:else}<span>{loading ? 'Checking…' : 'No shared run'}</span>{/if}
-    <a href="/net/table">TABLE VIEW →</a>
+    <a href={campaignPath(campaign.id, 'net/table')}>TABLE VIEW →</a>
   </div>
 {:else}
   <section class="table" aria-label="NET table view">

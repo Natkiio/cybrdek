@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { campaignPath } from '#lib/campaigns/paths.ts';
+	import { campaign } from '#lib/campaigns/current.svelte.ts';
 	// The GM's side of the battle table (#177): scenes made from the campaign's
 	// uploaded maps, the grid lined up with the map, and tokens.
 	import type { CampaignMap } from '#lib/map/campaign-maps.ts';
@@ -142,7 +144,7 @@
 	</ul>
 
 	{#if maps.length === 0}
-		<p class="dim">Upload a map on the <a href="/map">MAP</a> page first. Battle scenes use the campaign's maps.</p>
+		<p class="dim">Upload a map on the <a href={campaignPath(campaign.id, 'map')}>MAP</a> page first. Battle scenes use the campaign's maps.</p>
 	{:else}
 		<form class="row" onsubmit={create}>
 			<label>MAP

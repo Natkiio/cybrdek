@@ -16,7 +16,8 @@
 	{#each links as link (link.href)}
 		<li>
 			<a href={link.href} class:gm-only={link.gmOnly} aria-current={link === current ? 'page' : undefined}>
-				{#if link.gmOnly}<span aria-hidden="true">◆ </span>{/if}{link.label}
+				{#if link.gmOnly}<span aria-hidden="true">◆ </span>{/if}<span class="label">{link.label}</span>
+				{#if link.badge}<span class="badge">{link.badge}</span>{/if}
 			</a>
 		</li>
 	{/each}
@@ -79,6 +80,17 @@
 	a:focus-visible {
 		border-color: var(--frame-dim);
 		background: var(--bg-2);
+	}
+
+	a {
+		gap: 0.5rem;
+	}
+
+	.label {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
 	a[aria-current='page'] {

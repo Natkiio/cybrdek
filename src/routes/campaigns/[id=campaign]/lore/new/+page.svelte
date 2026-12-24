@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { campaignPath } from '#lib/campaigns/paths.ts';
+	import { campaign } from '#lib/campaigns/current.svelte.ts';
 	import { goto } from '$app/navigation';
 	import Panel from '#lib/components/Panel.svelte';
 	import LoreEditor from '#lib/components/lore/LoreEditor.svelte';
@@ -14,7 +16,7 @@
 		const result = await saveEntry(draft);
 		saving = false;
 		if ('error' in result) error = result.error;
-		else void goto(`/lore/${result.entry.slug}`);
+		else void goto(campaignPath(campaign.id, `lore/${result.entry.slug}`));
 	}
 </script>
 
@@ -22,7 +24,7 @@
 	<title>NEW ENTRY // CYBRDEK</title>
 </svelte:head>
 
-<p><a class="back" href="/lore">← LORE</a></p>
+<p><a class="back" href={campaignPath(campaign.id, 'lore')}>← LORE</a></p>
 <h1>NEW ENTRY</h1>
 
 {#if !gm.ready}
@@ -35,7 +37,7 @@
 		{saving}
 		{error}
 		onsave={save}
-		oncancel={() => goto('/lore')}
+		oncancel={() => goto(campaignPath(campaign.id, 'lore'))}
 	/>
 {/if}
 
