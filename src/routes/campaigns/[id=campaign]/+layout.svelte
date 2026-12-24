@@ -9,7 +9,8 @@
 	import Panel from '#lib/components/Panel.svelte';
 	import CampaignBar from '#lib/components/nav/CampaignBar.svelte';
 	import { checkAccess, type CampaignAccess } from '#lib/campaigns/access.ts';
-	import { openCampaign, openedCampaignId } from '#lib/campaigns/current.svelte.ts';
+	import { lastOpened, openCampaign, openedCampaignId } from '#lib/campaigns/current.svelte.ts';
+	import { forgetMembership, offlineRole, rememberMembership } from '#lib/campaigns/offline-access.ts';
 	import { CAMPAIGN_ID } from '#lib/campaigns/paths.ts';
 	import { gm } from '#lib/supabase/gm.svelte.ts';
 
@@ -20,7 +21,12 @@
 	const elsewhere = openedCampaignId() !== null && openedCampaignId() !== id;
 	if (elsewhere) location.assign(untrack(() => page.url.href));
 
-	type View = { state: 'checking' } | { state: 'signed-out' } | CampaignAccess;
+	type View = { state: 'checking' } | { state: 'signed-out' } | CampaignAccess | { state: 'offline'; name: string; role: 'gm' | 'player' };
+
+	// Pages that already keep an on-device copy (lore, maps) can open offline for
+	// an account whose membership was verified here before. Nothing else does,
+	// and writes still need the server.
+	const OFFLINE_PAGES = /^\/campaigns\/\[id=campaign\]\/(lore|map)(\/|$)/;
 	let view = $state<View>({ state: 'checking' });
 	let attempt = $state(0);
 
@@ -31,24 +37,48 @@
 		if (!CAMPAIGN_ID.test(id)) return void (view = { state: 'denied' });
 		if (!userId) return void (view = { state: 'signed-out' });
 		// Once open, a change of account is handled by the account-change reload.
-		if (untrack(() => view.state) === 'open') return;
+		if (['open', 'offline'].includes(untrack(() => view.state))) return;
 		view = { state: 'checking' };
 		let live = true;
 		void checkAccess(id, userId).then((result) => {
 			if (!live || gm.userId !== userId) return; // a stale reply
 			if (result.state === 'open') {
+				rememberMembership(userId, id, result.role);
 				openCampaign({ id, name: result.name });
 				gm.isGm = result.role === 'gm';
+				view = result;
+			} else if (result.state === 'denied') {
+				forgetMembership(userId, id);
+				view = result;
+			} else {
+				// Couldn't check. Never treated as denied; an earlier verified
+				// membership opens only the pages with an offline copy.
+				const role = offlineRole(userId, id);
+				if (role && OFFLINE_PAGES.test(page.route.id ?? '')) {
+					const name = lastOpened()?.id === id ? lastOpened()!.name : 'Campaign';
+					openCampaign({ id, name });
+					gm.isGm = role === 'gm';
+					view = { state: 'offline', name, role };
+				} else view = result;
 			}
-			view = result;
 		});
 		return () => (live = false);
 	});
 </script>
 
-{#if view.state === 'open'}
+{#if view.state === 'open' || view.state === 'offline'}
 	<CampaignBar {id} name={view.name} role={view.role} />
-	{@render children()}
+	{#if view.state === 'open'}
+		{@render children()}
+	{:else if OFFLINE_PAGES.test(page.route.id ?? '')}
+		<p class="offline" role="status">OFFLINE: showing what this device saved. Changes need a connection.</p>
+		{@render children()}
+	{:else}
+		<Panel title="OFFLINE">
+			<p>This page needs a connection. Lore and maps you've opened before still work offline.</p>
+			<p><button type="button" onclick={() => location.reload()}>TRY AGAIN</button></p>
+		</Panel>
+	{/if}
 {:else if view.state === 'checking'}
 	<p class="dim" role="status">Opening campaign…</p>
 {:else}
@@ -66,3 +96,11 @@
 		{/if}
 	</Panel>
 {/if}
+
+<style>
+	.offline {
+		margin: 0 0 1rem;
+		color: var(--muted);
+		font-size: 0.8rem;
+	}
+</style>
