@@ -68,7 +68,7 @@ test('device loadout: duplicates, shared hardware budget, refusal restores quali
  expect(row.extra.keep).toBe('keep unrelated data'); expect(row.ownerId).toBeUndefined();
  await goToSection(page, 'RULES');
  await context.setOffline(true);
- await goToSection(page, 'CHARACTERS');
+ await goToSection(page, 'ALL CHARACTERS');
  await page.getByRole('link', { name: 'OPEN', exact: true }).click();
  await expect(page.getByRole('heading', { name: 'Runner', exact: true, level: 1 })).toBeVisible();
  await page.reload();

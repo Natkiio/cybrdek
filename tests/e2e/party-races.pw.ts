@@ -1,4 +1,5 @@
 // Races in the campaign picker (review of #91), adapted from the reviewer's
+import { goToSection } from './nav.ts';
 // reproductions to assert the fixed behaviour.
 import { test, expect, type Page } from '@playwright/test';
 const GAME = '00000000-0000-4000-8000-000000000001';
@@ -109,7 +110,7 @@ test('the picker waits for an upload already running, then lists the new charact
 		window.dispatchEvent(new Event('online'));
 	}, sheet('new', 'Just created'));
 	await expect.poll(() => !!state.releaseSave).toBe(true);
-	await page.getByRole('link', { name: 'CAMPAIGN: Voyage City', exact: true }).click();
+	await goToSection(page, 'OVERVIEW');
 	const panel = page.locator('section.panel').filter({ hasText: 'YOUR CHARACTER' });
 	await expect(panel.getByText('LOADING…')).toBeVisible();
 	await expect(panel.getByText('You have no characters in your account yet.', { exact: false })).toHaveCount(0);

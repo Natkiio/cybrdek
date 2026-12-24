@@ -179,7 +179,7 @@ test("after signing out, a private campaign's map is gone from the device, even 
 	for (const size of ['full', 'small']) fake.files.set(`${GAME}/${id}/${size}`, { type: 'image/png', body: png });
 	await page.goto('/map');
 	await expect(page.getByRole('heading', { name: 'PRIVATE GM FLOORPLAN' })).toBeVisible();
-	await page.getByRole('link', { name: 'SIGNED IN', exact: true }).click();
+	await goToSection(page, 'ACCOUNT SETTINGS');
 	fake.offline = true;
 	await page.getByRole('button', { name: 'SIGN OUT', exact: true }).click();
 	await expect(page.getByRole('link', { name: 'SIGN IN', exact: true })).toBeVisible();

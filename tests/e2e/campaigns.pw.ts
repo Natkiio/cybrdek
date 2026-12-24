@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { expectCampaign } from './nav.ts';
 
 // Campaigns (#60). Supabase is faked, so this checks the app's side: which
 // campaign it asks for and how it moves between them. Tests that the database
@@ -97,7 +98,7 @@ test('no account: Voyage City is the default, and creating needs sign-in', async
 	const fake = fresh();
 	await fakeSupabase(page, fake);
 	await page.goto('/lore');
-	await expect(page.getByRole('link', { name: 'CAMPAIGN: Voyage City' })).toBeVisible();
+	await expectCampaign(page, 'Voyage City');
 	await expect.poll(() => fake.loreRequests.at(-1)).toBe(`eq.${VOYAGE}`);
 	await page.goto('/campaigns');
 	// The header says where you are; switching and starting live under ALL CAMPAIGNS on a phone.
@@ -121,8 +122,7 @@ test('create a campaign: become its GM, get an invite, everything is scoped to i
 	await page.getByLabel('Campaign name').fill('The Long Night');
 	await page.getByRole('button', { name: 'CREATE' }).click();
 
-	await expect(page.getByRole('link', { name: 'CAMPAIGN: The Long Night' })).toBeVisible();
-	await expect(page.getByRole('link', { name: 'GM MODE' })).toBeVisible();
+	await expectCampaign(page, 'The Long Night', { gm: true });
 	// THIS CAMPAIGN: you're its GM, with the game tools and the invite link.
 	const hero = page.getByRole('region', { name: 'Current campaign' });
 	await expect(hero).toContainText("YOU'RE IN");
@@ -150,8 +150,7 @@ test('create a campaign: become its GM, get an invite, everything is scoped to i
 	await page.goto('/campaigns');
 	await page.getByRole('button', { name: 'ALL CAMPAIGNS' }).click();
 	await page.getByRole('button', { name: /Voyage City/ }).click();
-	await expect(page.getByRole('link', { name: 'CAMPAIGN: Voyage City' })).toBeVisible();
-	await expect(page.getByRole('link', { name: 'GM MODE' })).toHaveCount(0);
+	await expectCampaign(page, 'Voyage City');
 });
 
 test('on a laptop THIS CAMPAIGN and ALL CAMPAIGNS sit side by side, with no tabs', async ({ page }) => {
@@ -218,7 +217,7 @@ test('an invite link: asks you to sign in, then joins and switches', async ({ pa
 	await expect(page.getByLabel('Campaign display name')).toHaveValue('');
 	await page.getByRole('button', { name: 'SKIP FOR NOW' }).click();
 	await expect(page).toHaveURL(/\/campaigns$/);
-	await expect(page.getByRole('link', { name: 'CAMPAIGN: Friend Game' })).toBeVisible();
+	await expectCampaign(page, 'Friend Game');
 	expect(fake.joined).toEqual(['abc123']);
 	await context.clearCookies();
 });

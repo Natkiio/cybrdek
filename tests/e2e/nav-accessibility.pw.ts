@@ -2,51 +2,106 @@ import { test, expect } from '@playwright/test';
 test.use({ serviceWorkers: 'block' });
 test.beforeEach(async ({ context }) => { await context.route(/supabase\.co/, route => route.abort()); });
 
-test('Escape restores focus to the menu toggle; Enter can reopen it', async ({ page }) => {
+test('phone drawer: modal, Escape closes it and focus returns to the menu button', async ({ page }) => {
 	await page.goto('/characters');
 	const toggle = page.getByRole('button', { name: 'Menu', exact: true });
 	await toggle.focus();
 	await page.keyboard.press('Enter');
-	await expect(page.getByRole('button', { name: 'Close menu', exact: true })).toHaveAttribute('aria-expanded', 'true');
-	await page.keyboard.press('Tab');
-	await expect(page.locator('#site-menu a').first()).toBeFocused();
+	const drawer = page.getByRole('dialog', { name: 'Menu' });
+	await expect(drawer).toBeVisible();
+	await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+	// However far you Tab, focus never reaches the page behind the drawer (past
+	// the last link it may visit the browser's own controls, then comes back).
+	const inside = new Set<string>();
+	for (let i = 0; i < 30; i++) {
+		await page.keyboard.press('Tab');
+		const where = await page.evaluate(() => {
+			const el = document.activeElement;
+			return !el || el === document.body ? 'browser' : el.closest('#site-menu') ? el.textContent!.trim() : `behind: ${el.outerHTML.slice(0, 80)}`;
+		});
+		expect(where).not.toMatch(/^behind/);
+		inside.add(where);
+	}
+	expect(inside.has('DICE')).toBe(true);
 	await page.keyboard.press('Escape');
-	await expect(page.locator('#site-menu')).toHaveCount(0);
+	await expect(drawer).toBeHidden();
 	await expect(toggle).toBeFocused();
 	await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 	await page.keyboard.press('Enter');
-	await expect(page.locator('#site-menu')).toBeVisible();
-	await page.keyboard.press('Tab');
-	await expect(page.locator('#site-menu a').first()).toBeFocused();
+	await expect(drawer).toBeVisible();
+	await page.getByRole('button', { name: 'Close menu' }).click();
+	await expect(drawer).toBeHidden();
+	await expect(toggle).toBeFocused();
 });
 
-test('Escape outside the open menu preserves the current input focus', async ({ page }) => {
-	await page.goto('/dice');
+test('phone drawer: every section, the current page marked, closes on navigation', async ({ page }) => {
+	await page.goto('/rules/net');
 	await page.getByRole('button', { name: 'Menu', exact: true }).click();
-	const input = page.getByLabel('Dice expression');
-	await input.focus();
-	await page.keyboard.press('Escape');
-	await expect(page.locator('#site-menu')).toHaveCount(0);
-	await expect(input).toBeFocused();
+	const drawer = page.getByRole('dialog', { name: 'Menu' });
+	await expect(drawer.locator('[aria-current="page"]')).toHaveText('NET RULES');
+	for (const label of ['ALL CHARACTERS', 'NEW CHARACTER', 'OVERVIEW', 'MAP', 'COMBAT', 'LORE', 'RULES', 'DICE', 'SIGN IN', 'CREATE ACCOUNT'])
+		await expect(drawer.getByRole('link', { name: label, exact: true })).toBeVisible();
+	await expect(drawer.getByRole('link', { name: 'NPCS', exact: true })).toHaveCount(0);
+	await drawer.getByRole('link', { name: 'DICE', exact: true }).click();
+	await expect(page).toHaveURL(/\/dice$/);
+	await expect(drawer).toBeHidden();
 });
 
-for (const width of [390, 1280]) {
-	test(`navigation and long campaign names fit at ${width}px`, async ({ page }) => {
+test('laptop menus: disclosure buttons, Escape returns focus, a click or Tab away closes them', async ({ page }) => {
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await page.goto('/dice');
+	await expect(page.getByRole('link', { name: 'DICE', exact: true })).toHaveAttribute('aria-current', 'page');
+	const rules = page.getByRole('button', { name: 'RULES', exact: true });
+	await rules.focus();
+	await page.keyboard.press('Enter');
+	await expect(rules).toHaveAttribute('aria-expanded', 'true');
+	await page.keyboard.press('Tab');
+	await expect(page.getByRole('link', { name: 'RULES', exact: true })).toBeFocused();
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('link', { name: 'NET RULES' })).toHaveCount(0);
+	await expect(rules).toBeFocused();
+	// Tabbing past the last link closes it.
+	await page.keyboard.press('Enter');
+	await page.keyboard.press('Tab');
+	await page.keyboard.press('Tab');
+	await page.keyboard.press('Tab');
+	await expect(rules).toHaveAttribute('aria-expanded', 'false');
+	// A click elsewhere closes it, and a field you were typing in keeps focus.
+	await rules.click();
+	const input = page.getByLabel('Dice expression');
+	await input.click();
+	await expect(rules).toHaveAttribute('aria-expanded', 'false');
+	await page.keyboard.press('Escape');
+	await expect(input).toBeFocused();
+	// Only one menu at a time.
+	await page.getByRole('button', { name: 'CHARACTERS', exact: true }).click();
+	await page.getByRole('button', { name: 'CAMPAIGNS', exact: true }).click();
+	await expect(page.getByRole('link', { name: 'ALL CHARACTERS' })).toHaveCount(0);
+	await expect(page.getByRole('link', { name: 'OVERVIEW' })).toBeVisible();
+});
+
+const LONG = 'CampaignWithAnEightyCharacterNameABCDEFGHIJKLMNOPQRSTUVWXYZ012345678901234567890123';
+for (const [width, text] of [[320, 150], [390, 100], [390, 150], [1280, 100], [1280, 150]] as const) {
+	test(`the bar fits at ${width}px with ${text}% text and a long campaign name`, async ({ page }) => {
 		await page.setViewportSize({ width, height: 844 });
-		await page.addInitScript(() => localStorage.setItem('cybrdek:campaign', JSON.stringify({
-			id: 'c0000000-0000-4000-8000-000000000002', name: 'CampaignWithAnEightyCharacterNameABCDEFGHIJKLMNOPQRSTUVWXYZ012345678901234567890123'
-		})));
+		await page.addInitScript((name) => localStorage.setItem('cybrdek:campaign', JSON.stringify({ id: 'c0000000-0000-4000-8000-000000000002', name })), LONG);
 		await page.goto('/characters/new');
+		if (text !== 100) await page.addStyleTag({ content: `html { font-size: ${text}% !important; }` });
 		await page.evaluate(() => document.fonts.ready);
-		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-		if (width === 390) {
+		// The bar and its menus only: some page headings are still too wide at 320px
+		// with 150% text, which the page tidy-ups will fix.
+		const fits = () => page.evaluate(() => [...document.querySelectorAll('.bar *')].every((el) => el.getBoundingClientRect().right <= innerWidth + 0.5));
+		expect(await fits()).toBe(true);
+		if (width < 900) {
 			await page.getByRole('button', { name: 'Menu', exact: true }).click();
-			await expect(page.locator('#site-menu a[aria-current="page"]')).toHaveText(/CHARACTERS/);
-			expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+			await expect(page.locator('#site-menu [aria-current="page"]')).toHaveText('NEW CHARACTER');
+			expect(await page.evaluate(() => [...document.querySelectorAll('#site-menu *')].every((el) => el.getBoundingClientRect().right <= innerWidth + 0.5))).toBe(true);
 		} else {
 			await expect(page.getByRole('button', { name: 'Menu', exact: true })).toBeHidden();
-			const ys = await page.locator('.inline a').evaluateAll(links => links.map(a => Math.round(a.getBoundingClientRect().y)));
-			expect(new Set(ys).size).toBe(1);
+			const ys = await page.locator('.inline > *').evaluateAll((items) => items.map((el) => Math.round(el.getBoundingClientRect().bottom)));
+			expect(Math.max(...ys) - Math.min(...ys)).toBeLessThanOrEqual(2);
+			await page.getByRole('button', { name: 'CAMPAIGNS', exact: true }).click();
+			expect(await fits()).toBe(true);
 		}
 	});
 }

@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { expectCampaign } from './nav.ts';
 
 const KEY = 'sb-hntlvhspyllaaidvxlox-auth-token';
 const GAME = 'c0000000-0000-4000-8000-000000000002';
@@ -77,7 +78,7 @@ test('join first, ask with an empty name, then save to that campaign and continu
 	await page.getByRole('button', { name: 'SAVE AND CONTINUE' }).click();
 	await expect(page).toHaveURL(/\/campaigns$/);
 	expect(fake.names).toEqual([{ campaign: GAME, member_name: 'Vex' }]);
-	await expect(page.getByRole('link', { name: 'CAMPAIGN: Friend Game' })).toBeVisible();
+	await expectCampaign(page, 'Friend Game');
 });
 
 test('skip leaves the existing name alone and continues to the campaign', async ({ page }) => {

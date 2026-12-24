@@ -3,51 +3,35 @@
 	import '../app.css';
 	import favicon from '#lib/assets/favicon.svg';
 	import { onMount, untrack } from 'svelte';
-	import { afterNavigate } from '$app/navigation';
+	import NavDrawer from '#lib/components/nav/NavDrawer.svelte';
+	import NavLinks from '#lib/components/nav/NavLinks.svelte';
+	import NavMenu from '#lib/components/nav/NavMenu.svelte';
+	import { CAMPAIGN_LINKS, CHARACTER_LINKS, DICE_LINK, RULES_LINKS, currentLink } from '#lib/components/nav/links.ts';
 	import IncomingTransmission from '#lib/components/messages/IncomingTransmission.svelte';
 	import { startCampaignRolls } from '#lib/rolls/campaign.svelte.ts';
 	import { page } from '$app/state';
 	import { campaign } from '#lib/campaigns/current.svelte.ts';
-	import { gm, startGmSession } from '#lib/supabase/gm.svelte.ts';
+	import { gm, signOut, startGmSession } from '#lib/supabase/gm.svelte.ts';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
 
-	// GM-only links show once the database says this user runs a campaign.
-	const allNav: { href: string; label: string; gmOnly?: boolean }[] = [
-		{ href: '/', label: 'HOME' },
-		{ href: '/campaigns', label: 'CAMPAIGNS' },
-		{ href: '/characters', label: 'CHARACTERS' },
-		{ href: '/journal', label: 'JOURNAL' },
-		{ href: '/npcs', label: 'MY NPCS', gmOnly: true },
-		{ href: '/messages', label: 'MESSAGES' },
-		{ href: '/dice', label: 'DICE' },
-		{ href: '/combat', label: 'COMBAT' },
-		{ href: '/net', label: 'NET' },
-		{ href: '/map', label: 'MAP' },
-		{ href: '/lore', label: 'LORE' },
-		{ href: '/rules', label: 'RULES' }
-	];
-	const nav = $derived(allNav.filter((item) => !item.gmOnly || gm.isGm));
+	// The top bar (#214): the same for everyone. GM-only places show only while
+	// you're the GM of the campaign you have open.
+	const campaignLinks = $derived(CAMPAIGN_LINKS.filter((link) => !link.gmOnly || gm.isGm));
+	const path = $derived(page.url.pathname);
+	const inCharacters = $derived(currentLink(path, CHARACTER_LINKS));
+	const inCampaign = $derived(currentLink(path, CAMPAIGN_LINKS));
+	const inRules = $derived(currentLink(path, RULES_LINKS));
+	const inDice = $derived(currentLink(path, [DICE_LINK]));
+	const atAccount = $derived(path === '/account' || path.startsWith('/account/'));
+	// Phones show where you are beside the logo.
+	const here = $derived((inCharacters ?? inCampaign ?? inRules ?? inDice)?.label ?? (atAccount ? 'ACCOUNT' : ''));
+	const initials = $derived((gm.email ?? '').replace(/[^a-z0-9]/gi, '').slice(0, 2).toUpperCase() || 'ME');
+	const gmBadge = $derived(gm.isGm ? 'GM' : undefined);
 
-	const isHere = (href: string) => (href === '/' ? page.url.pathname === '/' : page.url.pathname.startsWith(href));
-	const here = $derived(allNav.find((item) => isHere(item.href))?.label ?? (page.url.pathname === '/account' ? 'ACCOUNT' : ''));
-
-	// Who's signed in, as the account square shows it (the screen-reader name keeps the old words).
-	const accountName = $derived(gm.isGm ? 'GM MODE' : gm.email ? 'SIGNED IN' : 'SIGN IN');
-	const initials = $derived((gm.email ?? '').replace(/[^a-z0-9]/gi, '').slice(0, 2).toUpperCase());
-
-	// Phones: the compact bar's menu. Closes on any navigation and on Escape.
-	let menuOpen = $state(false);
+	let drawerOpen = $state(false);
 	let menuButton = $state<HTMLButtonElement>();
-	afterNavigate(() => (menuOpen = false));
-	function onKey(event: KeyboardEvent) {
-		if (event.key !== 'Escape' || !menuOpen) return;
-		const focusInMenu = document.activeElement?.closest('#site-menu');
-		menuOpen = false;
-		// Removing the focused link must not leave keyboard users on the body.
-		if (focusInMenu) menuButton?.focus();
-	}
 
 	onMount(startGmSession);
 
@@ -59,8 +43,6 @@
 	});
 </script>
 
-<svelte:window onkeydown={onKey} />
-
 <svelte:head>
 	<link rel="icon" href={favicon} />
 	<title>CYBRDEK</title>
@@ -68,52 +50,67 @@
 
 <IncomingTransmission />
 
-<!-- One compact bar on every screen (#101). Laptops show the sections inline;
-     phones show where you are and open the full list from the menu button. -->
-<header class="bar" class:open={menuOpen}>
+{#snippet characterLinks()}<NavLinks heading="Your characters" links={CHARACTER_LINKS} current={inCharacters} />{/snippet}
+{#snippet campaignPlaces()}<NavLinks heading={campaign.name} badge={gmBadge} links={campaignLinks} current={inCampaign} columns />{/snippet}
+{#snippet rulesLinks()}<NavLinks heading="Reference" links={RULES_LINKS} current={inRules} />{/snippet}
+
+<!-- One bar for everyone (#214). Laptops: CHARACTERS, CAMPAIGNS and RULES menus,
+     DICE and the account menu. Phones: where you are, and ☰ opens the drawer. -->
+<header class="bar">
 	<div class="bar-row">
 		<a href="/" class="brand">CYBRDEK://</a>
 		<span class="here" aria-hidden="true">{here}</span>
-		<nav class="inline" aria-label="Sections">
-			{#each nav as item (item.href)}
-				<a href={item.href} class:active={isHere(item.href)} aria-current={isHere(item.href) ? 'page' : undefined}>{item.label}</a>
-			{/each}
+		<nav class="inline" aria-label="Main">
+			<NavMenu label="CHARACTERS" current={!!inCharacters}>{@render characterLinks()}</NavMenu>
+			<NavMenu label="CAMPAIGNS" current={!!inCampaign}>{@render campaignPlaces()}</NavMenu>
+			<NavMenu label="RULES" current={!!inRules}>{@render rulesLinks()}</NavMenu>
+			<a href={DICE_LINK.href} class="dice" aria-current={inDice ? 'page' : undefined}>{DICE_LINK.label}</a>
 		</nav>
-		<a href="/campaigns" class="campaign" aria-label="CAMPAIGN: {campaign.name}">
-			<span class="campaign-name">{campaign.name}</span> ▾
-		</a>
-		<a href="/account" class="account" class:gm={gm.isGm} class:active={page.url.pathname === '/account'} aria-label={accountName}>
-			{#if gm.email}{initials || 'ME'}{#if gm.isGm}<span class="gm-tag">GM</span>{/if}{:else}SIGN IN{/if}
-		</a>
-		<button
-			type="button"
-			class="menu-button"
-			bind:this={menuButton}
-			aria-label={menuOpen ? 'Close menu' : 'Menu'}
-			aria-expanded={menuOpen}
-			aria-controls="site-menu"
-			onclick={() => (menuOpen = !menuOpen)}
-		>
-			<svg width="18" height="14" viewBox="0 0 18 14" aria-hidden="true">
-				{#if menuOpen}<path d="M2 0l14 14M16 0L2 14" />{:else}<path d="M0 1h18M0 7h18M0 13h18" />{/if}
-			</svg>
-		</button>
+		<div class="right">
+			{#if gm.email}
+				<span class="wide-only">
+					<NavMenu label={initials} name="Account menu" align="right" variant="avatar" current={atAccount}>
+						<p class="who">{gm.email}</p>
+						<a class="item" href="/account" aria-current={atAccount ? 'page' : undefined}>ACCOUNT SETTINGS</a>
+						<button type="button" class="item" onclick={signOut}>SIGN OUT</button>
+					</NavMenu>
+				</span>
+			{:else}
+				<a href="/account" class="sign-in" aria-current={atAccount ? 'page' : undefined}>SIGN IN</a>
+				<a href="/account?new" class="create wide-only">CREATE ACCOUNT</a>
+			{/if}
+			<button
+				type="button"
+				class="menu-button"
+				bind:this={menuButton}
+				aria-label="Menu"
+				aria-expanded={drawerOpen}
+				aria-controls="site-menu"
+				onclick={() => (drawerOpen = true)}
+			>
+				<svg width="18" height="14" viewBox="0 0 18 14" aria-hidden="true"><path d="M0 1h18M0 7h18M0 13h18" /></svg>
+			</button>
+		</div>
 	</div>
-	{#if menuOpen}
-		<nav id="site-menu" class="menu" aria-label="Sections">
-			{#each nav as item, i (item.href)}
-				<a href={item.href} class:active={isHere(item.href)} aria-current={isHere(item.href) ? 'page' : undefined}>
-					<span class="num" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>{item.label}
-					{#if isHere(item.href)}<span class="tag" aria-hidden="true">HERE</span>{/if}
-				</a>
-			{/each}
-			<a href="/account" class="menu-account">
-				<span class="num" aria-hidden="true">··</span>{gm.email ? 'ACCOUNT' : 'SIGN IN'}
-				{#if gm.isGm}<span class="tag">GM OF {campaign.name}</span>{/if}
-			</a>
-		</nav>
-	{/if}
 </header>
+
+<NavDrawer bind:open={drawerOpen} opener={menuButton}>
+	<section>{@render characterLinks()}</section>
+	<section>{@render campaignPlaces()}</section>
+	<section>
+		<NavLinks heading="Tools" links={[...RULES_LINKS, DICE_LINK]} current={inRules ?? inDice} />
+	</section>
+	<section class="drawer-account">
+		{#if gm.email}
+			<p class="who">{gm.email}</p>
+			<a class="item" href="/account" aria-current={atAccount ? 'page' : undefined}>ACCOUNT SETTINGS</a>
+			<button type="button" class="item" onclick={signOut}>SIGN OUT</button>
+		{:else}
+			<a class="item" href="/account" aria-current={atAccount ? 'page' : undefined}>SIGN IN</a>
+			<a class="item" href="/account?new">CREATE ACCOUNT</a>
+		{/if}
+	</section>
+</NavDrawer>
 
 <div class="shell">
 	<main>
@@ -160,15 +157,12 @@
 
 	/* ---- the bar */
 	.bar {
+		container: bar / inline-size;
 		position: sticky;
 		top: 0;
 		z-index: 50;
 		background: var(--bg-1);
 		border-bottom: 1px solid var(--frame-dim);
-	}
-
-	.bar.open {
-		border-bottom-color: var(--red);
 	}
 
 	.bar-row {
@@ -186,6 +180,7 @@
 	}
 
 	.brand {
+		flex: none;
 		font-family: var(--f-label);
 		font-size: 0.66rem;
 		letter-spacing: 0.06em;
@@ -194,62 +189,54 @@
 	}
 
 	.here {
+		flex: 1;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 		font-size: 0.75rem;
 		color: var(--muted);
 		letter-spacing: 0.1em;
 	}
 
-	.inline {
+	.inline,
+	.wide-only {
 		display: none;
 	}
 
-	.campaign,
-	.account {
-		min-height: 44px;
-		display: inline-flex;
+	.right {
+		flex: none;
+		display: flex;
 		align-items: center;
-		gap: 0.3rem;
-		padding: 0 0.6rem;
+		gap: 0.5rem;
+		margin-left: auto;
+	}
+
+	.sign-in,
+	.create {
+		min-height: 44px;
+		align-items: center;
+		padding: 0 0.7rem;
 		border: 1px solid var(--frame-dim);
 		color: var(--value);
 		font-size: 0.75rem;
 		white-space: nowrap;
 	}
 
-	.campaign {
-		margin-left: auto;
-		min-width: 0;
-		max-width: 11rem;
+	.sign-in {
+		display: inline-flex;
 	}
 
-	.campaign-name {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		text-transform: uppercase;
+	.create {
+		align-items: center;
+		background: var(--red);
+		border-color: var(--red);
+		color: var(--ink-on-red);
 	}
 
-	.account {
-		justify-content: center;
-		min-width: 44px;
-		color: var(--label);
-		font-size: 0.62rem; /* smaller than the campaign chip (#206) */
-	}
-
-	.account.gm {
-		border-color: var(--bright-dim);
-		color: var(--bright);
-	}
-
-	.gm-tag {
-		font-size: 0.6rem;
-		color: var(--red);
-	}
-
-	.campaign:hover,
-	.campaign:focus-visible,
-	.account:hover,
-	.account:focus-visible,
-	.account.active {
+	.sign-in:hover,
+	.sign-in:focus-visible,
+	.sign-in[aria-current='page'] {
 		border-color: var(--red);
 		color: var(--red);
 	}
@@ -270,103 +257,93 @@
 		fill: none;
 	}
 
-	.open .menu-button {
-		background: var(--red);
-		border-color: var(--red);
+	/* Very narrow, or very large text: SIGN IN waits in the ☰ menu. The rem here
+	   follows the text size, unlike a media query's. */
+	@container bar (max-width: 17rem) {
+		.sign-in {
+			display: none;
+		}
 	}
 
-	.open .menu-button path {
-		stroke: var(--ink-on-red);
+	/* ---- account items, in the avatar menu and the drawer */
+	.who {
+		margin: 0.5rem 0.6rem 0.25rem;
+		color: var(--muted);
+		font-size: 0.8rem;
+		overflow-wrap: anywhere;
 	}
 
-	/* ---- the phone menu: drops down under the bar */
-	.menu {
-		display: flex;
-		flex-direction: column;
-		padding: 0.25rem 1rem 1rem;
-		max-height: calc(100dvh - 3.5rem);
-		overflow-y: auto;
-	}
-
-	.menu a {
-		min-height: 52px;
+	.item {
 		display: flex;
 		align-items: center;
-		gap: 0.9rem;
-		border-bottom: 1px solid var(--bg-3);
+		width: 100%;
+		min-height: 44px;
+		padding: 0 0.6rem;
+		border: 1px solid transparent;
+		background: none;
 		color: var(--value);
+		font-family: var(--f-mono);
 		font-size: 1rem;
-		letter-spacing: 0.06em;
+		letter-spacing: 0.08em;
+		text-align: left;
 	}
 
-	.menu a.active {
+	.item:hover,
+	.item:focus-visible {
+		border-color: var(--frame-dim);
+		background: var(--bg-2);
+	}
+
+	.item[aria-current='page'] {
 		color: var(--red);
 	}
 
-	.num {
-		width: 1.4rem;
-		color: var(--faint);
-		font-size: 0.75rem;
+	.drawer-account {
+		border-top: 1px solid var(--frame-dim);
+		padding-top: 0.25rem;
 	}
 
-	.menu a.active .num {
-		color: var(--red);
-	}
-
-	.tag {
-		margin-left: auto;
-		font-size: 0.7rem;
-		color: var(--red);
-		text-transform: uppercase;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-
-	.menu-account {
-		margin-top: 0.5rem;
-		color: var(--label) !important;
-	}
-
-	/* ---- laptops: everything on one row, no menu button */
+	/* ---- laptops: menus inline, no drawer */
 	@media (min-width: 900px) {
 		.bar-row {
-			gap: 1.4rem;
+			gap: 1.6rem;
 			padding: 0.35rem clamp(1rem, 3vw, 4.5rem);
 		}
 
 		.here,
-		.menu-button,
-		.menu {
+		.menu-button {
 			display: none;
 		}
 
 		.inline {
 			display: flex;
-			flex-wrap: wrap;
-			gap: 0.25rem 1.25rem;
+			align-items: center;
+			gap: 1.4rem;
+		}
+
+		.wide-only {
+			display: inline-flex;
+		}
+
+		.dice {
+			min-height: 44px;
+			display: inline-flex;
+			align-items: center;
+			padding: 0.4rem 0 0.25rem;
+			border-bottom: 2px solid transparent !important;
+			color: var(--label);
 			font-size: 0.8rem;
 			letter-spacing: 0.1em;
 		}
 
-		.inline a {
-			color: var(--label);
-			padding: 0.4rem 0 0.25rem;
-			border-bottom: 2px solid transparent;
-		}
-
-		.inline a:hover,
-		.inline a:focus-visible {
+		.dice:hover,
+		.dice:focus-visible {
 			color: var(--value);
 		}
 
-		.inline a.active {
+		.dice[aria-current='page'] {
 			color: var(--red);
-			border-bottom-color: var(--red);
-		}
-
-		.campaign {
-			max-width: 16rem;
+			border-bottom-color: var(--red) !important;
 		}
 	}
 </style>
