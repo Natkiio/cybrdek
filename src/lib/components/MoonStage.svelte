@@ -34,7 +34,7 @@
 </script>
 
 <section class="moon-stage {extra}" aria-labelledby={labelledby} bind:this={section} style:min-height={fill ? `${fill}px` : undefined}>
-	<div class="art" role="img" aria-label="Animated ASCII art: a dark red moon hangs over a night city, bleeding streams of digits onto the streets">
+	<div class="art" role="img" aria-label="Animated ASCII art: a dark red moon hangs over a city, bleeding streams of digits onto the streets">
 		<canvas bind:this={canvas}></canvas>
 		<div class="scan"></div>
 	</div>
