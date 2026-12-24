@@ -1,5 +1,6 @@
 import { test, expect, type Browser, type BrowserContext, type WebSocketRoute } from '@playwright/test';
 import { goToSection } from './nav.ts';
+import { campaignUrl, openAs } from './campaign-access.ts';
 import { newEncounter, spOf, type Encounter, type Combatant } from '../../src/lib/combat/encounter.ts';
 import { woundState } from '../../src/lib/rulesets/red/wounds.ts';
 const GAME = 'c0000000-0000-4000-8000-000000000002';
@@ -104,6 +105,7 @@ class Cloud {
 				expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600,
 				user: { id, aud: 'authenticated', email: 'member@example.com', app_metadata: {}, user_metadata: {}, created_at: '' } }));
 		}, [AUTH_KEY, who, GAME]);
+		await openAs(context, { id: GAME, name: 'Friend Game', role: who === GM ? 'gm' : 'player' });
 		return { context, page: await context.newPage() };
 	}
 }
@@ -113,7 +115,7 @@ test('GM runs a campaign fight; a second session sees only server-redacted updat
 	const cloud = new Cloud();
 	const gm = await cloud.device(browser, baseURL, GM); const player = await cloud.device(browser, baseURL, PLAYER);
 	try {
-		await gm.page.goto('/combat'); await player.page.goto('/combat');
+		await gm.page.goto(campaignUrl('combat', GAME)); await player.page.goto(campaignUrl('combat', GAME));
 		await expect(player.page.getByText('Shared Handgun roll')).toBeVisible();
 		await expect.poll(() => cloud.sockets.filter(s => s.table === 'campaign_encounter_updates').length).toBe(2);
 		await gm.page.getByRole('button', { name: 'NEW ENCOUNTER' }).click();
@@ -167,20 +169,20 @@ test('GM runs a campaign fight; a second session sees only server-redacted updat
 	} finally { await gm.context.close(); await player.context.close(); }
 });
 
-test('membership revocation clears the fight; signing out restores an independent device tracker', async ({ browser, baseURL }) => {
+test('membership revocation clears the fight; signed out, the fight asks you to sign in', async ({ browser, baseURL }) => {
 	const cloud = new Cloud(); cloud.fight = { id: 'fight', revision: 1, ended: false,
 		encounter: { ...newEncounter(), combatants: [{ id: 'npc', name: 'Private campaign enemy', ref: 19, hp: 90, maxHp: 99, tiebreak: 0, initiative: null, roll: null, gear: [], out: false }] } };
 	const player = await cloud.device(browser, baseURL, PLAYER);
 	try {
-		await player.page.goto('/combat'); await expect(player.page.getByText('Private campaign enemy')).toBeVisible();
+		await player.page.goto(campaignUrl('combat', GAME)); await expect(player.page.getByText('Private campaign enemy')).toBeVisible();
 		cloud.member = false; cloud.emit();
 		await expect(player.page.getByText('Private campaign enemy')).toHaveCount(0);
 		await expect(player.page.getByRole('alert')).toContainText('membership');
 		await goToSection(player.page, 'ACCOUNT SETTINGS');
 		await player.page.getByRole('button', { name: 'SIGN OUT' }).click();
 		await expect(player.page.getByRole('link', { name: 'SIGN IN', exact: true })).toBeVisible(); // signed out
-		await player.page.goto('/combat'); // no campaign shortcuts in the menu once signed out (#214)
-		await expect(player.page.getByLabel('NPC NAME')).toBeVisible();
+		await player.page.goto(campaignUrl('combat', GAME)); // fights need an account (#214)
+		await expect(player.page.getByText('SIGN IN FIRST')).toBeVisible();
 		await expect(player.page.getByText('Private campaign enemy')).toHaveCount(0);
 	} finally { await player.context.close(); }
 });
@@ -204,7 +206,7 @@ test('finished damage waits for owner consent; receipt sync prevents a second-de
 	const player = await cloud.device(browser, baseURL, PLAYER);
 
 	try {
-		await player.page.goto('/combat');
+		await player.page.goto(campaignUrl('combat', GAME));
 		const take = player.page.getByRole('button', { name: 'Take 12 damage from the fight', exact: true });
 		await expect(take).toBeVisible();
 		expect((await hp(player.context)).extra.currentHp).toBeUndefined(); // default full HP
@@ -219,7 +221,7 @@ test('finished damage waits for owner consent; receipt sync prevents a second-de
 		expect(cloud.sheetWrites.every(w => w.who === PLAYER && w.body.owner === PLAYER)).toBe(true);
 		const second = await cloud.device(browser, baseURL, PLAYER);
 		try {
-			await second.page.goto('/combat');
+			await second.page.goto(campaignUrl('combat', GAME));
 			await expect.poll(async () => (await hp(second.context))?.extra.currentHp).toBe(28);
 			await expect(second.page.getByRole('button', { name: /Take .* damage from the fight/ })).toHaveCount(0);
 		} finally { await second.context.close(); }
@@ -237,7 +239,7 @@ test('already-applied damage can be dismissed without changing HP, including aft
 			ref: 7, hp: 28, maxHp: 40, startingHp: 40, tiebreak: 0, initiative: null, roll: null, gear: [], out: false } as Combatant] } };
 	const player = await cloud.device(browser, baseURL, PLAYER);
 	try {
-		await player.page.goto('/combat');
+		await player.page.goto(campaignUrl('combat', GAME));
 		await expect(player.page.getByRole('button', { name: 'Take 12 damage from the fight', exact: true })).toBeVisible();
 		expect((await hp(player.context)).extra.currentHp).toBe(28);
 		await player.page.getByRole('button', { name: 'Already applied / dismiss', exact: true }).click();
@@ -253,7 +255,7 @@ test('already-applied damage can be dismissed without changing HP, including aft
 		expect((await hp(player.context)).extra.currentHp).toBe(28);
 		const second = await cloud.device(browser, baseURL, PLAYER);
 		try {
-			await second.page.goto('/combat');
+			await second.page.goto(campaignUrl('combat', GAME));
 			await expect.poll(async () => (await hp(second.context))?.extra.acceptedChanges?.[key]).toBe(true);
 			await expect(second.page.getByRole('button', { name: /Take .* damage from the fight|Already applied/ })).toHaveCount(0);
 			expect((await hp(second.context)).extra.currentHp).toBe(28);
