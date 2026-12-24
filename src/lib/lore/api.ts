@@ -17,11 +17,12 @@ const LIST_TIMEOUT_MS = 8000;
  * its members only, so its copy belongs to one account: nobody signed out, and
  * no other account on this device, can read it.
  */
-async function cacheKey(): Promise<string | null> {
-	if (campaign.id === VOYAGE_CITY_ID) return VOYAGE_CACHE_KEY;
+async function cacheKey(id = campaign.id): Promise<string | null> {
+	if (!id) return null;
+	if (id === VOYAGE_CITY_ID) return VOYAGE_CACHE_KEY;
 	const { data } = await supabase().auth.getSession();
 	const userId = data.session?.user.id;
-	return userId ? `${PRIVATE_CACHE_PREFIX}${campaign.id}:${userId}` : null;
+	return userId ? `${PRIVATE_CACHE_PREFIX}${id}:${userId}` : null;
 }
 
 /** Remove every private campaign's offline copy from this device (on sign-out). */

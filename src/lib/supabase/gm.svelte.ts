@@ -3,11 +3,11 @@
 // A `.svelte.ts` module can hold runes, so `gm` is one shared reactive object:
 // any component that reads gm.isGm re-renders when it changes.
 //
-// isGm comes from the database function public.is_campaign_gm(), for the
+// The gated campaign layout sets isGm from verified membership in the
 // current campaign. It only decides what the UI shows; the real protection is
 // row-level security on every table.
 
-import { campaign, VOYAGE_CITY_ID } from '#lib/campaigns/current.svelte.ts';
+import { openedCampaignId } from '#lib/campaigns/current.svelte.ts';
 import { clearPrivateCaches } from '#lib/lore/api.ts';
 import { clearMapCaches, setMapViewer } from '#lib/map/campaign-maps.ts';
 import { clearPortraitCaches } from '#lib/portraits.ts';
@@ -63,12 +63,7 @@ export function clearRecovery() {
 	gm.recovering = false;
 }
 
-const GM_CHECK_TIMEOUT_MS = 10000;
-
 let started = false;
-// Bumped on every session change. A GM lookup that finishes after a newer
-// change (sign-out, another account) is stale and gets ignored.
-let generation = 0;
 // The account this page loaded for: undefined until the first session event.
 let pageUser: string | null | undefined;
 
@@ -90,7 +85,7 @@ export function startGmSession() {
 		// A private campaign's pages hold what this account was allowed to see,
 		// and gm.isGm can stay false from one player to the next. So when the
 		// account changes, here or in another tab, start every page clean.
-		if (pageUser !== undefined && userId !== pageUser && campaign.id !== VOYAGE_CITY_ID) {
+		if (pageUser !== undefined && userId !== pageUser && openedCampaignId() !== null) {
 			location.reload();
 			return;
 		}
@@ -104,25 +99,11 @@ export function startGmSession() {
 		setMapViewer(userId); // map caches are kept per account
 		// A different person (or nobody) is never the GM until checked again.
 		if (!sameUser) gm.isGm = false;
-		// Don't await inside the callback: supabase-js warns that it can deadlock.
-		void refreshGm(++generation);
+		// Campaign access resolves separately in its route layout.
+		gm.ready = true;
 	});
 }
 
-async function refreshGm(mine: number) {
-	if (!gm.email) {
-		gm.isGm = false;
-		gm.ready = true;
-		return;
-	}
-	// A stalled connection (bad venue wifi) must not leave `ready` false forever.
-	const { data, error } = await supabase()
-		.rpc('is_campaign_gm', { campaign: campaign.id })
-		.abortSignal(AbortSignal.timeout(GM_CHECK_TIMEOUT_MS));
-	if (mine !== generation) return; // the session changed while we waited
-	gm.isGm = !error && data === true;
-	gm.ready = true;
-}
 
 function friendly(error: { code?: string; message: string } | null): string | null {
 	if (!error) return null;

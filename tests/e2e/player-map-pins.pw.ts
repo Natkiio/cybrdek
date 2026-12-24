@@ -1,3 +1,4 @@
+import { openAs, campaignUrl } from './campaign-access.ts';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { signedIn } from './signed-in.ts';
 
@@ -26,13 +27,14 @@ async function fakePins(page: Page, isGm = false) {
     }
     return route.fallback();
   });
+  await openAs(page, {role:isGm ? 'gm' : 'player'});
   return state;
 }
 
 test('player adds a party pin on a phone and keeps GM places separate', async ({ page }) => {
   await signedIn(page.context());
   const state = await fakePins(page);
-  await page.goto('/map');
+  await page.goto(campaignUrl('map'));
   await page.getByRole('button', { name: 'LAYERS' }).click();
   const layers = page.getByRole('dialog', { name: 'Layers' });
   await layers.getByRole('button', { name: 'PARTY PINS' }).click();
@@ -55,7 +57,7 @@ test('GM can turn party pins off without receiving their rows', async ({ page })
   await page.setViewportSize({ width: 1280, height: 800 });
   await signedIn(page.context(), 'gm');
   const state = await fakePins(page, true);
-  await page.goto('/map');
+  await page.goto(campaignUrl('map'));
   await page.getByRole('button', { name: 'LAYERS' }).click();
   const layers = page.getByRole('dialog', { name: 'Layers' });
   await expect(layers.getByRole('button', { name: 'PARTY PINS' })).toHaveCount(0);

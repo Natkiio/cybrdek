@@ -2,52 +2,62 @@
 	import HomebrewNotice from '#lib/components/HomebrewNotice.svelte';
 	import '../app.css';
 	import favicon from '#lib/assets/favicon.svg';
-	import { onMount, untrack } from 'svelte';
+	import { onMount } from 'svelte';
 	import NavDrawer from '#lib/components/nav/NavDrawer.svelte';
 	import NavLinks from '#lib/components/nav/NavLinks.svelte';
 	import NavMenu from '#lib/components/nav/NavMenu.svelte';
-	import { CAMPAIGN_LINKS, CAMPAIGNS_HOME, CHARACTER_LINKS, DICE_LINK, RULES_LINKS, currentLink } from '#lib/components/nav/links.ts';
-	import { myRole, type CampaignRole } from '#lib/campaigns/api.ts';
+	import { CAMPAIGNS_HOME, CHARACTER_LINKS, DICE_LINK, RULES_LINKS, currentLink, type NavLink } from '#lib/components/nav/links.ts';
+	import { listCampaigns } from '#lib/campaigns/api.ts';
+	import { campaignPath } from '#lib/campaigns/paths.ts';
+	import { beforeNavigate } from '$app/navigation';
 	import IncomingTransmission from '#lib/components/messages/IncomingTransmission.svelte';
-	import { startCampaignRolls } from '#lib/rolls/campaign.svelte.ts';
 	import { page } from '$app/state';
-	import { campaign } from '#lib/campaigns/current.svelte.ts';
+	import { campaign, openedCampaignId } from '#lib/campaigns/current.svelte.ts';
 	import { gm, signOut, startGmSession } from '#lib/supabase/gm.svelte.ts';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
 
-	// The top bar (#214): the same for everyone. GM-only places show only while
-	// you're the GM of the campaign you have open.
-	const campaignLinks = $derived(CAMPAIGN_LINKS.filter((link) => !link.gmOnly || gm.isGm));
-
-	// The open campaign's name and places show only once this account is known to
-	// be its member: the saved campaign may be a public one you never joined, or
-	// the last person's on a shared device. Unknown (offline, an error) hides them.
-	let membership = $state<{ campaignId: string; userId: string; role: CampaignRole } | null>(null);
+	// The top bar (#214): the same for everyone. CAMPAIGNS lists the campaigns
+	// you're in (never public ones you haven't joined); each campaign's places
+	// are tabs in its own bar, under /campaigns/<id>.
+	let myCampaigns = $state.raw<NavLink[]>([]);
 	$effect(() => {
-		const campaignId = campaign.id;
 		const userId = gm.userId;
+		myCampaigns = [];
 		if (!userId) return;
 		let live = true;
-		void myRole(campaignId, userId).then((role) => {
-			if (live && (role === 'gm' || role === 'player')) membership = { campaignId, userId, role };
+		void listCampaigns(userId).then((list) => {
+			if (!live || gm.userId !== userId) return;
+			myCampaigns = list
+				.filter((c) => c.role !== null)
+				.map((c) => ({ href: campaignPath(c.id), label: c.name, badge: c.role === 'gm' ? 'GM' : undefined }));
 		});
 		return () => (live = false);
 	});
-	const member = $derived(
-		!!gm.userId && (gm.isGm || (membership?.campaignId === campaign.id && membership.userId === gm.userId))
-	);
+
+	// A page load opens one campaign: arriving at another (a link, Back, Forward
+	// or code) is a full load, so nothing from the last one survives (#214).
+	beforeNavigate(({ to, cancel }) => {
+		const next = to?.route.id?.startsWith('/campaigns/[id=campaign]') ? to.params?.id : undefined;
+		const opened = openedCampaignId();
+		if (!to || !next || !opened || next === opened) return;
+		cancel();
+		location.assign(to.url.href);
+	});
+
 	const path = $derived(page.url.pathname);
 	const inCharacters = $derived(currentLink(path, CHARACTER_LINKS));
-	const inCampaign = $derived(currentLink(path, [CAMPAIGNS_HOME, ...CAMPAIGN_LINKS]));
+	const inCampaign = $derived(currentLink(path, [CAMPAIGNS_HOME, ...myCampaigns]));
+	const inOpenCampaign = $derived(!!page.route.id?.startsWith('/campaigns/[id=campaign]') && openedCampaignId() === page.params.id);
 	const inRules = $derived(currentLink(path, RULES_LINKS));
 	const inDice = $derived(currentLink(path, [DICE_LINK]));
 	const atAccount = $derived(path === '/account' || path.startsWith('/account/'));
 	// Phones show where you are beside the logo.
-	const here = $derived((inCharacters ?? inCampaign ?? inRules ?? inDice)?.label ?? (atAccount ? 'ACCOUNT' : ''));
+	const here = $derived(
+		inOpenCampaign ? campaign.name : ((inCharacters ?? inCampaign ?? inRules ?? inDice)?.label ?? (atAccount ? 'ACCOUNT' : ''))
+	);
 	const initials = $derived((gm.email ?? '').replace(/[^a-z0-9]/gi, '').slice(0, 2).toUpperCase() || 'ME');
-	const gmBadge = $derived(gm.isGm ? 'GM' : undefined);
 
 	let drawerOpen = $state(false);
 	let menuButton = $state<HTMLButtonElement>();
@@ -55,12 +65,6 @@
 
 	onMount(startGmSession);
 
-	$effect(() => {
-		const id = campaign.id;
-		const userId = gm.userId;
-		// Only account/campaign changes restart the session, not its own log updates.
-		return untrack(() => startCampaignRolls(id, userId));
-	});
 </script>
 
 <svelte:head>
@@ -72,8 +76,7 @@
 
 {#snippet characterLinks()}<NavLinks heading="Your characters" links={CHARACTER_LINKS} current={inCharacters} />{/snippet}
 {#snippet campaignPlaces()}
-	<NavLinks heading="Campaigns" links={[CAMPAIGNS_HOME]} current={inCampaign} />
-	{#if member}<NavLinks heading={campaign.name} badge={gmBadge} links={campaignLinks} current={inCampaign} columns />{/if}
+	<NavLinks heading="Campaigns" links={[...myCampaigns, CAMPAIGNS_HOME]} current={inCampaign} />
 {/snippet}
 {#snippet rulesLinks()}<NavLinks heading="Reference" links={RULES_LINKS} current={inRules} />{/snippet}
 

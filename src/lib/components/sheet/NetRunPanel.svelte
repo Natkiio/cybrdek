@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { campaignPath } from '#lib/campaigns/paths.ts';
 	// Being in the NET (#100, part 4): jack in and out, pick the campaign
 	// Architecture you're running and the floor you're on, and keep the
 	// Meatspace risks in view. Players only ever get floors the GM revealed
@@ -32,7 +33,7 @@
 		run: NetRun;
 		seesMeat: boolean;
 		range: string; // e.g. '6 m/yds', see accessRange
-		campaignId: string;
+		campaignId: string | null;
 		signedIn: boolean;
 		perTurn: number; // NET Actions per Turn from Interface
 		onchange: (next: NetRun) => void;
@@ -49,7 +50,7 @@
 		const id = campaignId;
 		architectures = null;
 		loadError = '';
-		if (!signedIn) return;
+		if (!signedIn || !id) return;
 		let stale = false;
 		void readArchitectures(id).then((view) => {
 			if (stale) return;
@@ -144,7 +145,7 @@
 </p>
 
 {#if notice}<p class="notice" role="status">{notice}</p>{/if}
-<p><a class="action-link" href="/rules/net">NET RULES →</a>{#if signedIn} · <a class="action-link" href="/net/table">TABLE VIEW →</a>{/if}</p>
+<p><a class="action-link" href="/rules/net">NET RULES →</a>{#if signedIn && campaignId} · <a class="action-link" href={campaignPath(campaignId, 'net/table')}>TABLE VIEW →</a>{/if}</p>
 
 <label class="arch">
 	<span>ARCHITECTURE</span>
@@ -155,7 +156,7 @@
 		</select>
 	{:else}
 		<span class="dim">
-			{#if run.architectureName}{run.architectureName}{:else if !signedIn}Sign in to use your campaign's revealed floors.{:else if loadError}{loadError}{:else if architectures}No floors revealed yet.{:else}Loading…{/if}
+			{#if run.architectureName}{run.architectureName}{:else if !signedIn}Sign in to use your campaign's revealed floors.{:else if !campaignId}No campaign assigned.{:else if loadError}{loadError}{:else if architectures}No floors revealed yet.{:else}Loading…{/if}
 		</span>
 	{/if}
 	{#if signedIn}<button type="button" class="small-btn" onclick={() => reload++} aria-label="Refresh Architectures">↻</button>{/if}

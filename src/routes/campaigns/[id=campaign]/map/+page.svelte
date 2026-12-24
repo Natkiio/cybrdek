@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { campaignPath } from '#lib/campaigns/paths.ts';
 	import { onMount, untrack } from 'svelte';
 	import Panel from '#lib/components/Panel.svelte';
 	import MapDrawer from '#lib/components/map/MapDrawer.svelte';
@@ -82,12 +83,14 @@
 	let showPins = $state(true);
 	let mapFocus = $state<MapFocus | null>(null);
 	let headerHeight = $state(0);
+	let mapPage = $state<HTMLDivElement>();
 	onMount(() => {
-		const header = document.querySelector('header.bar');
-		if (!header) return;
-		const measure = () => headerHeight = header.getBoundingClientRect().height;
+		// The map fills the screen from where it starts: below the site bar, the
+		// campaign bar (#214) and their margins.
+		const bars = [...document.querySelectorAll('header.bar, nav.campaign-bar')];
+		const measure = () => headerHeight = mapPage ? mapPage.getBoundingClientRect().top + window.scrollY : 0;
 		const observer = new ResizeObserver(measure);
-		observer.observe(header);
+		for (const bar of bars) observer.observe(bar);
 		measure();
 		return () => observer.disconnect();
 	});
@@ -449,7 +452,7 @@
 
 <svelte:head><title>{campaign.name} MAP // CYBRDEK</title></svelte:head>
 
-<div class="map-page" style:--site-header-height="{headerHeight}px">
+<div class="map-page" bind:this={mapPage} style:--site-header-height="{headerHeight}px">
 	<div class="head">
 		<h1 title={currentMap?.name ?? campaign.name}>{currentMap?.name ?? campaign.name}</h1>
 		<button type="button" aria-haspopup="dialog" onclick={() => drawer = 'layers'}>LAYERS</button>
@@ -514,7 +517,7 @@
 					<h2>{selectedParty.label}</h2>
 					{#if selectedParty.note}<p>{selectedParty.note}</p>{/if}
 					<div class="card-actions">
-						{#if selectedPartyLore}<a class="read" href="/lore/{selectedPartyLore.slug}">READ LORE →</a>{/if}
+						{#if selectedPartyLore}<a class="read" href={campaignPath(campaign.id, `lore/${selectedPartyLore.slug}`)}>READ LORE →</a>{/if}
 						{#if selectedParty.author_id === gm.userId}<button type="button" onclick={() => editPartyPin(selectedParty)}>EDIT PARTY PIN</button>{/if}
 					</div>
 				</aside>
@@ -526,7 +529,7 @@
 					{#if !selectedPin.visible}<p class="dim">GM ONLY</p>{/if}
 					{#if selectedPinLore?.summary}<p>{selectedPinLore.summary}</p>{/if}
 					<div class="card-actions">
-						{#if selectedPinLore}<a class="read" href="/lore/{selectedPinLore.slug}">READ LORE →</a>{/if}
+						{#if selectedPinLore}<a class="read" href={campaignPath(campaign.id, `lore/${selectedPinLore.slug}`)}>READ LORE →</a>{/if}
 						{#if selectedPin.category === 'shop'}<button type="button" aria-haspopup="dialog" onclick={() => drawer = 'shop'}>[ SHOP ]</button>{/if}
 						{#if gm.isGm}<button type="button" onclick={() => editPin(selectedPin)}>EDIT PIN</button>{/if}
 					</div>

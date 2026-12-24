@@ -1,5 +1,6 @@
 import { expect, test, type Route } from '@playwright/test';
 import { signedIn } from './signed-in.ts';
+import { campaignUrl, openAs } from './campaign-access.ts';
 
 const campaignId = '00000000-0000-4000-8000-000000000001';
 const message = (id: string, created_at: string) => ({
@@ -20,7 +21,8 @@ test('unread transmissions queue on a phone and dismiss one at a time', async ({
 		}
 		return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(rows) });
 	});
-	await page.goto('/messages');
+	await openAs(page);
+	await page.goto(campaignUrl('messages'));
 	const dialog = page.getByRole('alertdialog');
 	await expect(dialog).toBeVisible();
 	await expect(dialog).toContainText('Secret first');
@@ -41,7 +43,8 @@ test('reduced motion reveals the whole transmission immediately', async ({ page 
 	await page.context().route(/\/rest\/v1\/campaign_messages(?:\?|$)/, (route) => route.fulfill({
 		status: 200, contentType: 'application/json', body: JSON.stringify([message('reduced', '2026-12-05T12:00:00Z')])
 	}));
-	await page.goto('/messages');
+	await openAs(page);
+	await page.goto(campaignUrl('messages'));
 	const dialog = page.getByRole('alertdialog');
 	await expect(dialog.locator('.body')).toHaveText('Secret reduced');
 	await expect(dialog).toHaveCSS('animation-name', 'none');
@@ -64,7 +67,8 @@ test('GM picks a campaign player and sends a transmission', async ({ page }) => 
 		}
 		return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
 	});
-	await page.goto('/campaigns');
+	await openAs(page, { role: 'gm' });
+	await page.goto(campaignUrl());
 	await page.getByLabel('PLAYER', { exact: true }).selectOption('runner');
 	await page.getByLabel('FROM', { exact: true }).fill('FIXER ZERO');
 	await page.getByLabel('MESSAGE', { exact: true }).fill('Meet me at midnight.');

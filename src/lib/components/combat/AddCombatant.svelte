@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { campaignPath } from '#lib/campaigns/paths.ts';
+	import { campaign } from '#lib/campaigns/current.svelte.ts';
 	import Panel from '#lib/components/Panel.svelte';
 	import type { Character } from '#lib/engine/types.ts';
 	import type { NpcInput } from '#lib/combat/encounter.ts';
@@ -69,7 +71,7 @@
 				<label class="wide"><span>SAVED NPC</span><select bind:value={selectedNpc}><option value="">CHOOSE NPC</option>{#each saved as npc (npc.id)}<option value={npc.id}>{npc.name}</option>{/each}</select></label>
 				<label><span>HOW MANY</span><input type="number" min="1" max="20" bind:value={savedCount} /></label>
 				<button type="button" onclick={addSaved} disabled={!selectedNpc || !whole(savedCount, 1, 20)}>ADD SAVED NPC</button>
-			{:else}<p>No saved NPCs yet. <a href="/npcs">Create a quick sheet</a></p>{/if}
+			{:else}<p>No saved NPCs yet. <a href={campaignPath(campaign.id, 'npcs')}>Create a quick sheet</a></p>{/if}
 		</div>
 	{/if}
 	{#if available.length}

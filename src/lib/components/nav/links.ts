@@ -5,6 +5,8 @@ export interface NavLink {
 	href: string;
 	label: string;
 	gmOnly?: boolean;
+	/** A small tag after the label, e.g. GM beside a campaign you run. */
+	badge?: string;
 }
 
 export const CHARACTER_LINKS: NavLink[] = [
@@ -12,23 +14,31 @@ export const CHARACTER_LINKS: NavLink[] = [
 	{ href: '/characters/new', label: 'NEW CHARACTER' }
 ];
 
-/** Always in the CAMPAIGNS menu: your list, and the open campaign's hub (#214). */
+/** Always in the CAMPAIGNS menu: your campaigns, to start or join one (#214). */
 export const CAMPAIGNS_HOME: NavLink = { href: '/campaigns', label: 'YOUR CAMPAIGNS' };
 
-/** The open campaign's places: shown only once you're known to be its member. */
-export const CAMPAIGN_LINKS: NavLink[] = [
-	{ href: '/campaigns/party', label: 'PARTY' },
-	{ href: '/map', label: 'MAP' },
-	{ href: '/vtt', label: 'BATTLE' },
-	{ href: '/combat', label: 'COMBAT' },
-	{ href: '/net', label: 'NET' },
-	{ href: '/lore', label: 'LORE' },
-	{ href: '/journal', label: 'JOURNAL' },
-	{ href: '/messages', label: 'MESSAGES' },
-	{ href: '/campaigns/stash', label: 'STASH' },
-	{ href: '/campaigns/calendar', label: 'CALENDAR' },
-	{ href: '/campaigns/timeline', label: 'TIMELINE' },
-	{ href: '/npcs', label: 'NPCS', gmOnly: true }
+/** A campaign's places, as tabs in its campaign bar; `place` is the path under /campaigns/<id>. */
+export interface CampaignPlace {
+	place: string;
+	label: string;
+	gmOnly?: boolean;
+}
+
+export const CAMPAIGN_PLACES: CampaignPlace[] = [
+	{ place: '', label: 'OVERVIEW' },
+	{ place: 'party', label: 'PARTY' },
+	{ place: 'map', label: 'MAP' },
+	{ place: 'battle', label: 'BATTLE' },
+	{ place: 'dice', label: 'DICE' },
+	{ place: 'combat', label: 'COMBAT' },
+	{ place: 'net', label: 'NET' },
+	{ place: 'lore', label: 'LORE' },
+	{ place: 'journal', label: 'JOURNAL' },
+	{ place: 'messages', label: 'MESSAGES' },
+	{ place: 'stash', label: 'STASH' },
+	{ place: 'calendar', label: 'CALENDAR' },
+	{ place: 'timeline', label: 'TIMELINE' },
+	{ place: 'npcs', label: 'NPCS', gmOnly: true }
 ];
 
 export const RULES_LINKS: NavLink[] = [

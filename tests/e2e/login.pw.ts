@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test';
+import { campaignUrl } from './campaign-access.ts';
 
 // Password login, and asking for a reset email. Supabase is faked, so this
 // checks the app's side: what it sends and where it takes you.
@@ -105,7 +106,7 @@ test('a new player creates an account from an invite and joins, with no email', 
 
 	await expect(page.getByLabel('Campaign display name')).toHaveValue('');
 	await page.getByRole('button', { name: 'SKIP FOR NOW' }).click();
-	await expect(page).toHaveURL(/\/campaigns$/);
+	await expect(page).toHaveURL(new RegExp(`${campaignUrl('', MINE)}$`));
 	expect(fake.accounts['player@example.com']).toBe('long-enough');
 	expect(fake.joined).toEqual(['abc123']);
 });
@@ -123,7 +124,7 @@ test('a returning player signs in; a wrong password says so and joins nothing', 
 	await page.getByRole('button', { name: 'LOG IN', exact: true }).click();
 	await expect(page.getByLabel('Campaign display name')).toHaveValue('');
 	await page.getByRole('button', { name: 'SKIP FOR NOW' }).click();
-	await expect(page).toHaveURL(/\/campaigns$/);
+	await expect(page).toHaveURL(new RegExp(`${campaignUrl('', MINE)}$`));
 	expect(fake.joined).toEqual(['abc123']);
 });
 
@@ -171,7 +172,6 @@ test('signed out, home opens on the splash; CREATE ACCOUNT opens the login page 
 	// No account type to pick: the same account is a GM or a player per campaign.
 	await expect(page.getByRole('heading', { name: 'ACCOUNT', exact: true })).toBeVisible();
 	await expect(page.getByText('Signed in as')).toBeVisible();
-	await expect(page.getByText(/not in it/)).toBeVisible();
 	await page.goto('/');
 	await expect(page.getByRole('heading', { name: 'Home' })).toBeAttached();
 	await expect(page.getByRole('region', { name: /Characters, and Campaigns in one Place/ })).toHaveCount(0);
