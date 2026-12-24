@@ -2,7 +2,7 @@
 	import HomebrewNotice from '#lib/components/HomebrewNotice.svelte';
 	import '../app.css';
 	import favicon from '#lib/assets/favicon.svg';
-	import { onMount, untrack } from 'svelte';
+	import { onMount } from 'svelte';
 	import NavDrawer from '#lib/components/nav/NavDrawer.svelte';
 	import NavLinks from '#lib/components/nav/NavLinks.svelte';
 	import NavMenu from '#lib/components/nav/NavMenu.svelte';
@@ -11,7 +11,6 @@
 	import { campaignPath } from '#lib/campaigns/paths.ts';
 	import { beforeNavigate } from '$app/navigation';
 	import IncomingTransmission from '#lib/components/messages/IncomingTransmission.svelte';
-	import { startCampaignRolls } from '#lib/rolls/campaign.svelte.ts';
 	import { page } from '$app/state';
 	import { campaign, openedCampaignId } from '#lib/campaigns/current.svelte.ts';
 	import { gm, signOut, startGmSession } from '#lib/supabase/gm.svelte.ts';
@@ -66,12 +65,6 @@
 
 	onMount(startGmSession);
 
-	$effect(() => {
-		const id = campaign.id;
-		const userId = gm.userId;
-		// Only account/campaign changes restart the session, not its own log updates.
-		return untrack(() => startCampaignRolls(id, userId));
-	});
 </script>
 
 <svelte:head>

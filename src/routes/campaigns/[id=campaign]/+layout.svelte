@@ -12,6 +12,7 @@
 	import { lastOpened, openCampaign, openedCampaignId } from '#lib/campaigns/current.svelte.ts';
 	import { forgetMembership, offlineRole, rememberMembership } from '#lib/campaigns/offline-access.ts';
 	import { CAMPAIGN_ID } from '#lib/campaigns/paths.ts';
+	import { startCampaignRolls } from '#lib/rolls/campaign.svelte.ts';
 	import { gm } from '#lib/supabase/gm.svelte.ts';
 
 	let { children }: { children: Snippet } = $props();
@@ -63,6 +64,19 @@
 			}
 		});
 		return () => (live = false);
+	});
+
+	// The campaign's shared roll log runs only while access is open (not offline).
+	$effect(() => {
+		if (view.state !== 'open') return;
+		const userId = gm.userId;
+		// Only an account change restarts the session, not its own log updates.
+		return untrack(() => startCampaignRolls(id, userId));
+	});
+
+	// Leaving the campaign: its GM role no longer applies.
+	$effect(() => () => {
+		gm.isGm = false;
 	});
 </script>
 
