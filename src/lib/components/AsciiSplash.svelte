@@ -8,8 +8,8 @@
 <MoonStage labelledby="splash-title" class="splash">
 	<div class="copy">
 		<div class="readout" aria-hidden="true">
-			<span>&gt; BOOT CYBRDEK v2045 ........ OK</span>
-			<span>&gt; LINK NIGHT CITY NET ....... OK</span>
+			<span>&gt; BOOT CYBRDEK v2076 ........ OK</span>
+			<span>&gt; LINK THE NET .............. OK</span>
 			<span>&gt; AWAITING OPERATOR<span class="cursor">_</span></span>
 		</div>
 		<h2 id="splash-title">Your Crew, Characters, and Campaigns in one Place</h2>

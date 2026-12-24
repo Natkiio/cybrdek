@@ -86,7 +86,7 @@
 	<MoonStage labelledby="login-title">
 		<div class="login" class:tabbed={mode === 'sign-in' || mode === 'create'}>
 			<div class="readout" aria-hidden="true">
-				<span>&gt; LINK NIGHT CITY NET ....... OK</span>
+				<span>&gt; LINK THE NET .............. OK</span>
 				{#if denied}
 					<span>&gt; AUTH REQUEST{dots('AUTH REQUEST')}<span class="denied">DENIED</span></span>
 					<span>&gt; RETRY<span class="cursor">_</span></span>
