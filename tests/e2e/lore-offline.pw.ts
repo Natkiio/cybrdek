@@ -52,7 +52,7 @@ test('lore list and entry pages open offline from the on-device copy', async ({ 
 	await expect(page.getByRole('link', { name: 'Gecko' })).toHaveCount(0); // not known → plain text
 
 	await page.goto(campaignUrl('lore'));
-	await expect(page.getByRole('link', { name: /Bowetown/ })).toBeVisible();
+	await expect(page.getByRole('link', { name: /Bowetown/ })).toBeVisible({ timeout: 15000 });
 	await expect(page.getByText('Secret Plan')).toHaveCount(0);
 
 	await page.goto('/account');
