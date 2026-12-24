@@ -1,30 +1,19 @@
-// Which campaign this device is looking at (CP-1, #60). A shared reactive
-// object, like `gm`. Voyage City is the public default, so someone with no
-// account still sees what they always did.
+// The campaign open on this page (#60, #214). A shared reactive object, like
+// `gm`. Empty outside campaign pages: only /campaigns/<id> sets it, once this
+// account's membership is known. There's no default campaign any more.
 
 import { CAMPAIGN_ID } from './paths.ts';
 
+/** The public sample campaign's id. Kept for the code that still special-cases it; nothing opens it by default. */
 export const VOYAGE_CITY_ID = '00000000-0000-4000-8000-000000000001';
-const STORAGE_KEY = 'cybrdek:campaign';
+const STORAGE_KEY = 'cybrdek:campaign'; // the last opened campaign, nothing more
 
 export interface CurrentCampaign {
 	id: string;
 	name: string;
 }
 
-const fallback: CurrentCampaign = { id: VOYAGE_CITY_ID, name: 'Voyage City' };
-
-function saved(): CurrentCampaign {
-	if (typeof localStorage === 'undefined') return fallback;
-	try {
-		const value = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null');
-		return typeof value?.id === 'string' && typeof value?.name === 'string' ? value : fallback;
-	} catch {
-		return fallback;
-	}
-}
-
-export const campaign = $state<CurrentCampaign>(saved());
+export const campaign = $state<CurrentCampaign>({ id: '', name: '' });
 
 // ---- Campaigns as places (#214) ------------------------------------------
 // The address is the authority: /campaigns/<id> sets `campaign` once its
