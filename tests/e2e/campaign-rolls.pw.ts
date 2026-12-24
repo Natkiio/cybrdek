@@ -65,7 +65,8 @@ async function setup(page: Page, isGm = false) {
 			}
 		});
 	});
-	await page.goto('/dice');
+	// Shared rolls are made inside the campaign (#214); /dice is private.
+	await page.goto(`/campaigns/${CAMPAIGN}/dice`);
 	await expect(page.getByRole('button', { name: 'CAMPAIGN', exact: true })).toBeVisible();
 	return {
 		posts, filters, rows,
@@ -146,12 +147,12 @@ test('anonymous rolling works after an offline reload and never queues a campaig
 
 test('a member chooses their campaign display name before rolling', async ({ page }) => {
 	const fake = await setup(page);
-	await page.goto('/campaigns');
+	await page.goto(`/campaigns/${CAMPAIGN}`);
 	await expect(page.getByLabel('Campaign display name')).toHaveValue('Player');
 	await page.getByLabel('Campaign display name').fill('Vex');
 	await page.getByRole('button', { name: 'SAVE NAME', exact: true }).click();
 	await expect(page.getByRole('status')).toContainText('Name saved.');
-	await page.goto('/dice');
+	await page.goto(`/campaigns/${CAMPAIGN}/dice`);
 	await page.getByRole('button', { name: 'd6', exact: true }).click();
 	await expect.poll(() => fake.posts.length).toBe(1);
 	expect(fake.rows[0].roller_name).toBe('Vex');
