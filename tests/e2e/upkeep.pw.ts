@@ -131,3 +131,96 @@ test('on a 360px phone the panel fits without sideways scroll', async ({ page })
 		expect(box!.height).toBeGreaterThanOrEqual(44);
 	}
 });
+
+const GAME = 'c0000000-0000-4000-8000-000000000082';
+
+/**
+ * Sign in as u1 with Kay in a campaign whose game date the test controls.
+ * `hold` delays the campaign lookup until the test lets it go.
+ */
+async function inCampaign(page: Page) {
+	const world = { gameDate: '2045-03-08', hold: null as Promise<void> | null, campaign: GAME, calendarDown: false };
+	await seed(page);
+	await page.clock.setFixedTime(new Date('2026-12-09T12:00:00')); // real time is far from the game's 2045
+	await page.context().unroute(/supabase\.co/);
+	await page.context().route(/supabase\.co/, async (route) => {
+		const url = new URL(route.request().url());
+		const json = (body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+		if (url.pathname.endsWith('/characters') && url.searchParams.get('select') === 'campaign_id') {
+			if (world.hold) await world.hold;
+			return json({ campaign_id: world.campaign });
+		}
+		if (url.pathname.endsWith('/campaign_calendar')) {
+			if (world.calendarDown) return route.fulfill({ status: 503, contentType: 'application/json', body: '{"message":"down"}' });
+			return json(world.campaign === GAME ? [{ campaign_id: GAME, start_date: '2045-03-01', game_date: world.gameDate }] : []);
+		}
+		return json(url.pathname.includes('/auth/') ? {} : []);
+	});
+	await page.evaluate(() => localStorage.setItem('sb-hntlvhspyllaaidvxlox-auth-token', JSON.stringify({
+		access_token: 'test-token', refresh_token: 'refresh', token_type: 'bearer', expires_in: 3600,
+		expires_at: Math.floor(Date.now() / 1000) + 3600,
+		user: { id: 'u1', aud: 'authenticated', email: 'someone@example.com', app_metadata: {}, user_metadata: {}, created_at: '' }
+	})));
+	return world;
+}
+
+test('a character in a campaign pays rent on the game date, not the real one', async ({ page }) => {
+	await inCampaign(page);
+	await openSheet(page);
+	const money = panel(page);
+	// Paid until 2045-03-10 on game Day 8 (2045-03-08): due in 2 days, not 18 years away.
+	await expect(money.getByText('Rent runs on game time: Day 8, 2045-03-08.')).toBeVisible();
+	await expect(money.getByRole('status')).toHaveText(/RENT DUE IN 2 DAYS · 800 EB/);
+	await money.getByRole('button', { name: 'PAY A MONTH · 800' }).click();
+	await expect(money.getByLabel('Paid until')).toHaveValue('2045-04-10');
+
+	// Offline, the sheet keeps the last game date it saw instead of flipping to real time.
+	await page.context().unroute(/supabase\.co/);
+	await page.context().route(/supabase\.co/, (route) => route.abort());
+	await page.reload();
+	await openSection(page, 'MONEY & RENT');
+	await expect(panel(page).getByText('Rent runs on game time: Day 8, 2045-03-08.')).toBeVisible();
+});
+
+test('money that is logged by date waits until the sheet knows which clock rent runs on', async ({ page }) => {
+	const world = await inCampaign(page);
+	let release = () => {};
+	world.hold = new Promise((resolve) => (release = resolve));
+	await openSheet(page);
+	const money = panel(page);
+	await expect(money.getByText("Checking the campaign's game date…")).toBeVisible();
+	await expect(money.getByRole('button', { name: 'PAY A MONTH · 800' })).toBeDisabled();
+	await money.getByLabel('Amount of eb').fill('100');
+	await expect(money.getByRole('button', { name: 'GAIN' })).toBeDisabled();
+	release();
+	world.hold = null;
+	await expect(money.getByText('Rent runs on game time: Day 8, 2045-03-08.')).toBeVisible();
+	await money.getByRole('button', { name: 'GAIN' }).click();
+	await expect(money.locator('.log li').first()).toContainText('2045-03-08');
+});
+
+test('a payment uses the game date as it is now, even if the GM moved it while the sheet was open', async ({ page }) => {
+	const world = await inCampaign(page);
+	await openSheet(page);
+	const money = panel(page);
+	await expect(money.getByText('Rent runs on game time: Day 8, 2045-03-08.')).toBeVisible();
+	world.gameDate = '2045-03-20'; // the GM advances the calendar
+	await money.getByRole('button', { name: 'PAY A MONTH · 800' }).click();
+	await expect(money.locator('.log li').first()).toContainText('2045-03-20');
+	await expect(money.getByText('Rent runs on game time: Day 20, 2045-03-20.')).toBeVisible();
+});
+
+test('a payment is refused, not made on the old clock, when the character moved campaign and the new date is unknown', async ({ page }) => {
+	const world = await inCampaign(page);
+	await openSheet(page);
+	const money = panel(page);
+	await expect(money.getByText('Rent runs on game time: Day 8, 2045-03-08.')).toBeVisible();
+	// The character is moved to another campaign, whose calendar can't be read right now.
+	world.campaign = 'c0000000-0000-4000-8000-0000000000b2';
+	world.calendarDown = true;
+	await money.getByRole('button', { name: 'PAY A MONTH · 800' }).click();
+	await expect(money.getByText("Can't reach the campaign's game date yet. Try again when you're online.")).toBeVisible({ timeout: 15_000 });
+	await expect(money.getByTestId('eb')).toHaveText('1000');
+	await expect(money.getByLabel('Paid until')).toHaveValue('2045-03-10');
+});
+
