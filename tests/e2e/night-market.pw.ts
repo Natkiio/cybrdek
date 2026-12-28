@@ -1,3 +1,4 @@
+import { openAs, campaignUrl } from './campaign-access.ts';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { findPlace } from './map-helpers.ts';
 import { signedIn } from './signed-in.ts';
@@ -56,6 +57,7 @@ async function fakeServer(page: Page, isGm: boolean, open: boolean) {
 		}
 		return json(route, []);
 	});
+	await openAs(page, {role:isGm ? 'gm' : 'player'});
 	return server;
 }
 
@@ -86,7 +88,7 @@ test('a player buys from an open shop pin and the sheet updates', async ({ page 
 	await signedIn(page.context());
 	const server = await fakeServer(page, false, true);
 	await seed(page);
-	await page.goto('/map');
+	await page.goto(campaignUrl('map'));
 	await findPlace(page, "Pyro's Pawn");
 	await page.getByLabel('Selected place').getByRole('button', { name: '[ SHOP ]' }).click();
 	const shop = page.getByRole('dialog', { name: "Pyro's Pawn" });
@@ -106,7 +108,7 @@ test('a closed shop shows its stock but cannot sell', async ({ page }) => {
 	await signedIn(page.context());
 	await fakeServer(page, false, false);
 	await seed(page);
-	await page.goto('/map');
+	await page.goto(campaignUrl('map'));
 	await findPlace(page, "Pyro's Pawn");
 	await page.getByLabel('Selected place').getByRole('button', { name: '[ SHOP ]' }).click();
 	const shop = page.getByRole('dialog', { name: "Pyro's Pawn" });
@@ -117,7 +119,7 @@ test('a closed shop shows its stock but cannot sell', async ({ page }) => {
 test('the GM opens the shop and adds stock', async ({ page }) => {
 	await signedIn(page.context(), 'gm');
 	const server = await fakeServer(page, true, false);
-	await page.goto('/map');
+	await page.goto(campaignUrl('map'));
 	await findPlace(page, "Pyro's Pawn");
 	await page.getByLabel('Selected place').getByRole('button', { name: '[ SHOP ]' }).click();
 	const shop = page.getByRole('dialog', { name: "Pyro's Pawn" });

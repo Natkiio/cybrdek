@@ -1,3 +1,5 @@
+import { signedIn } from './signed-in.ts';
+import { openAs, campaignUrl } from './campaign-access.ts';
 import { test, expect, type Page } from '@playwright/test';
 import { findPlace, expectMapFillsViewport } from './map-helpers.ts';
 import { DISTRICTS, MAP_WIDTH } from '../../src/lib/map/districts.ts';
@@ -7,7 +9,9 @@ test.use({ hasTouch: true });
 const map = (page: Page) => page.getByRole('application', { name: 'Voyage City interactive map' });
 const percent = async (page: Page) => Number((await page.getByLabel('Map zoom').innerText()).replace('%', ''));
 async function ready(page: Page) {
-	await page.goto('/map');
+	await signedIn(page.context());
+	await openAs(page);
+	await page.goto(campaignUrl('map'));
 	await page.evaluate(async () => {
 		await navigator.serviceWorker.ready;
 		if (!navigator.serviceWorker.controller) await new Promise<void>((resolve) => navigator.serviceWorker.addEventListener('controllerchange', () => resolve(), { once: true }));

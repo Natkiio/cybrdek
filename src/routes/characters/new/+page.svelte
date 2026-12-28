@@ -617,6 +617,7 @@
 
 	.nav {
 		display: flex;
+		flex-wrap: wrap;
 		justify-content: space-between;
 		gap: 0.75rem;
 		margin-top: 1.25rem;
@@ -630,6 +631,7 @@
 	.nav button,
 	.nav .button {
 		min-height: 48px;
+		max-width: 100%;
 		padding: 0 1.25rem;
 		display: inline-flex;
 		align-items: center;

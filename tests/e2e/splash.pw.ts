@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { signedIn } from './signed-in.ts';
 
-// The signed-out splash (#192, #196): a live ASCII moon bleeding digits over a night city.
+// The signed-out splash (#192, #196): a live ASCII moon bleeding digits over a city.
 
 const SPLASH = { name: /Characters, and Campaigns in one Place/ };
 

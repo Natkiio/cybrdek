@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { campaignUrl, openAs } from './campaign-access.ts';
 
 const campaign = '00000000-0000-4000-8000-000000000001';
 const ref = 'hntlvhspyllaaidvxlox';
@@ -43,13 +44,14 @@ async function connect(page: Page) {
     }
     return json([]);
   });
+  await openAs(page, { id: campaign, role: 'gm' });
   return { changes, starts };
 }
 
 test('GM sets a campaign date, moves it back, and keeps dated reminders as notes on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const { changes, starts } = await connect(page);
-  await page.goto('/campaigns/calendar');
+  await page.goto(campaignUrl('calendar', campaign));
   await expect(page.getByText('The GM has not set the campaign start date yet.')).toBeVisible();
   await page.getByLabel('START DATE').fill('2045-03-01');
   await page.getByRole('button', { name: 'SET', exact: true }).click();

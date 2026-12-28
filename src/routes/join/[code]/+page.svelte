@@ -3,7 +3,7 @@
 	import AccountForm from '#lib/components/account/AccountForm.svelte';
 	import Panel from '#lib/components/Panel.svelte';
 	import { joinCampaign, setCampaignDisplayName, type CampaignRow } from '#lib/campaigns/api.ts';
-	import { switchCampaign } from '#lib/campaigns/current.svelte.ts';
+	import { campaignPath } from '#lib/campaigns/paths.ts';
 	import { gm } from '#lib/supabase/gm.svelte.ts';
 
 	let error = $state('');
@@ -36,7 +36,7 @@
 	});
 
 	function skip() {
-		if (!saving && joined?.userId === gm.userId) switchCampaign(joined.campaign);
+		if (!saving && joined?.userId === gm.userId) location.assign(campaignPath(joined.campaign.id));
 	}
 
 	async function saveName(event: SubmitEvent) {
@@ -51,7 +51,7 @@
 		if (mine !== generation) return;
 		saving = false;
 		if (problem) nameError = problem;
-		else switchCampaign(destination.campaign);
+		else location.assign(campaignPath(destination.campaign.id));
 	}
 </script>
 

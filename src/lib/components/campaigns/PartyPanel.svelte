@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { campaignPath } from '#lib/campaigns/paths.ts';
+	import { campaign } from '#lib/campaigns/current.svelte.ts';
 	import Panel from '#lib/components/Panel.svelte';
 	import { listParty, type PartyMember } from '#lib/campaigns/party.ts';
 
@@ -55,7 +57,7 @@
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	<p class="actions">
 		<button type="button" disabled={busy} onclick={load}>REFRESH</button>
-		<a class="action-link" href="/campaigns/party">OPEN LIVE DASHBOARD →</a>
+		<a class="action-link" href={campaignPath(campaign.id, 'party')}>OPEN LIVE DASHBOARD →</a>
 	</p>
 </Panel>
 

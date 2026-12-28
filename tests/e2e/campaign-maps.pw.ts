@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { campaignUrl } from './campaign-access.ts';
 
 // A campaign's own maps (#62). Supabase, including Storage, is faked; who may
 // do what is tested on real Postgres in tests/db/campaign-maps.test.ts.
@@ -150,7 +151,7 @@ async function uploadAs(page: Page, name: string, width: number, height: number)
 test('the GM uploads a map: shrunk to two WebP copies, shown to players at once, pins land on it', async ({ page }) => {
 	const fake = fresh();
 	await setup(page, 'gm', fake);
-	await page.goto('/map');
+	await page.goto(campaignUrl('map', GAME));
 	await expect(page.getByText('Upload a map below.')).toBeVisible();
 	await uploadAs(page, 'The Docks', 6000, 3000);
 	await expect(page.getByRole('heading', { name: 'The Docks' })).toBeVisible();
@@ -182,7 +183,7 @@ test('the GM uploads a map: shrunk to two WebP copies, shown to players at once,
 test('a player sees the active map and no MAPS panel; with no map, a plain note', async ({ page }) => {
 	const fake = fresh();
 	await setup(page, 'player', fake);
-	await page.goto('/map');
+	await page.goto(campaignUrl('map', GAME));
 	await expect(page.getByText("Your GM hasn't added a map to this campaign yet.")).toBeVisible();
 	await expect(page.getByText('UPLOAD MAP')).toHaveCount(0);
 
@@ -204,12 +205,12 @@ test('once seen, the active map still opens with no connection', async ({ page }
 	const png = await pngOf(page, 400, 200);
 	fake.maps.push({ id: '22222222-2222-4222-8222-222222222222', name: 'Night Market', width: 400, height: 200, active: true });
 	for (const size of ['full', 'small']) fake.files.set(`${GAME}/22222222-2222-4222-8222-222222222222/${size}`, { type: 'image/png', body: png });
-	await page.goto('/map');
+	await page.goto(campaignUrl('map', GAME));
 	await expect(page.locator('.scene img')).toHaveAttribute('src', /^blob:/);
 
 	fake.offline = true;
 	await page.goto('/rules');
-	await page.goto('/map');
+	await page.goto(campaignUrl('map', GAME));
 	await expect(page.getByRole('heading', { name: 'Night Market' })).toBeVisible();
 	await expect(page.locator('.scene img')).toHaveAttribute('src', /^blob:/);
 	await expect(page.getByText('could not load')).toHaveCount(0);
@@ -218,7 +219,7 @@ test('once seen, the active map still opens with no connection', async ({ page }
 test('deleting asks twice, removes the images before the map, and needs no browser pop-up', async ({ page }) => {
 	const fake = fresh();
 	await setup(page, 'gm', fake);
-	await page.goto('/map');
+	await page.goto(campaignUrl('map', GAME));
 	await uploadAs(page, 'Old Map', 300, 300);
 	await expect(page.getByRole('heading', { name: 'Old Map' })).toBeVisible();
 	fake.calls = [];
@@ -234,7 +235,7 @@ test('deleting asks twice, removes the images before the map, and needs no brows
 test('a non-image file is refused before anything is sent', async ({ page }) => {
 	const fake = fresh();
 	await setup(page, 'gm', fake);
-	await page.goto('/map');
+	await page.goto(campaignUrl('map', GAME));
 	await openLayers(page);
 	const panel = page.locator('section.panel').filter({ hasText: 'MAPS' }).last();
 	await panel.getByLabel('Map name').fill('Notes');
@@ -247,7 +248,7 @@ test('a non-image file is refused before anything is sent', async ({ page }) => 
 test('the GM lets players upload; a player adds a map, can remove it, and leaves showing it to the GM', async ({ page }) => {
 	const fake = fresh();
 	await setup(page, 'gm', fake);
-	await page.goto('/map');
+	await page.goto(campaignUrl('map', GAME));
 	await openLayers(page);
 	await expect(page.getByText('PLAYERS CAN UPLOAD MAPS: NO')).toBeVisible();
 	await page.getByRole('button', { name: 'LET PLAYERS UPLOAD' }).click();
@@ -276,7 +277,7 @@ test('an adopted player upload stays read-only after uploads are turned off and 
 	const fake = fresh();
 	fake.playersUpload = true;
 	await setup(page, 'player', fake);
-	await page.goto('/map');
+	await page.goto(campaignUrl('map', GAME));
 	await uploadAs(page, 'Player floorplan', 400, 200);
 	await expect.poll(() => fake.maps.length).toBe(1);
 	await expect(page.getByRole('button', { name: 'UPLOAD MAP', exact: true })).toBeEnabled();

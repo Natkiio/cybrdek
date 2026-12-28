@@ -7,8 +7,6 @@
 	import AccountForm, { type AccountMode } from '#lib/components/account/AccountForm.svelte';
 	import MoonStage from '#lib/components/MoonStage.svelte';
 	import Panel from '#lib/components/Panel.svelte';
-	import { myRole, type CampaignRole } from '#lib/campaigns/api.ts';
-	import { campaign, VOYAGE_CITY_ID } from '#lib/campaigns/current.svelte.ts';
 	import { changePassword, gm, signOut } from '#lib/supabase/gm.svelte.ts';
 
 	const start = $derived<AccountMode>(
@@ -35,13 +33,15 @@
 			title: 'Reset your password',
 			lede: "Forgotten it? Enter your email and we'll send you a link to choose a new one."
 		},
-		sent: { read: ['RESET LINK', 'SENT'], title: 'Check your email', lede: 'Open the link in the email to choose a new password.' }
+		sent: { read: ['RESET LINK', 'SENT'], title: 'Check your email', lede: 'Open the link in the email to choose a new password.' },
+		confirm: { read: ['NEW OPERATOR', 'PENDING'], title: 'Confirm your email', lede: 'One more step: open the link we emailed you to finish signing up.' }
 	} as const;
 	const AWAITING: Record<AccountMode, string> = {
 		'sign-in': 'AWAITING OPERATOR',
 		create: 'AWAITING OPERATOR',
 		forgot: 'AWAITING ADDRESS',
-		sent: 'AWAITING LINK'
+		sent: 'AWAITING LINK',
+		confirm: 'AWAITING CONFIRMATION'
 	};
 	const screen = $derived(SCREENS[mode]);
 	const dots = (label: string) => ` ${'.'.repeat(Math.max(3, 26 - label.length))} `;
@@ -49,21 +49,6 @@
 	let password = $state('');
 	let saved = $state(false);
 	let error = $state('');
-	let role = $state<CampaignRole | null | 'unknown' | undefined>(undefined); // undefined: still checking
-
-	$effect(() => {
-		const userId = gm.userId;
-		const id = campaign.id;
-		void gm.isGm; // re-check when GM mode changes
-		role = undefined;
-		if (!userId) return;
-		let stale = false;
-		void myRole(id, userId).then((found) => {
-			if (!stale) role = found;
-		});
-		return () => (stale = true);
-	});
-
 	async function save(event: SubmitEvent) {
 		event.preventDefault();
 		error = (await changePassword(password)) ?? '';
@@ -84,7 +69,7 @@
 	<MoonStage labelledby="login-title">
 		<div class="login" class:tabbed={mode === 'sign-in' || mode === 'create'}>
 			<div class="readout" aria-hidden="true">
-				<span>&gt; LINK NIGHT CITY NET ....... OK</span>
+				<span>&gt; LINK THE NET .............. OK</span>
 				{#if denied}
 					<span>&gt; AUTH REQUEST{dots('AUTH REQUEST')}<span class="denied">DENIED</span></span>
 					<span>&gt; RETRY<span class="cursor">_</span></span>
@@ -105,21 +90,6 @@
 	<h1>ACCOUNT</h1>
 	<Panel title="SIGNED IN">
 		<p>Signed in as <strong>{gm.email}</strong></p>
-		<p class="role" aria-live="polite">
-			{#if gm.isGm || role === 'gm'}
-				<span class="ok">You're the GM of {campaign.name}.</span> You can manage it, its players and its content.
-			{:else if role === 'player'}
-				You play in <strong>{campaign.name}</strong>.
-			{:else if role === 'unknown'}
-				<span class="dim">Couldn't check your role in {campaign.name}. Check your connection.</span>
-			{:else if role === null}
-				<span class="dim">
-					You're looking at {campaign.name}{campaign.id === VOYAGE_CITY_ID ? ', the public demo campaign' : ''}, but you're not in it.
-				</span>
-			{:else}
-				<span class="dim">Checking your role in {campaign.name}…</span>
-			{/if}
-		</p>
 		<p><a class="action-link" href="/campaigns">YOUR CAMPAIGNS →</a> <span class="dim">Create one to run it as its GM, or join one with an invite link.</span></p>
 		<p><button type="button" onclick={signOut}>SIGN OUT</button></p>
 	</Panel>

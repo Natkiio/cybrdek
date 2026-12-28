@@ -66,6 +66,7 @@ async function goOffline() {
 
 describe('on-device lore cache (Codex, #42 review)', () => {
 	beforeEach(async () => {
+		campaign.id = VOYAGE_CITY_ID;
 		store.clear();
 		(navigator as { onLine: boolean }).onLine = true;
 		listResult = { data: [entry('araki', 'Araki'), entry('gecko', 'Gecko')], error: null };

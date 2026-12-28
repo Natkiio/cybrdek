@@ -32,11 +32,11 @@ function escapeText(text: string): string {
  * entries they can't see (hidden or not written yet) become plain text, so a
  * player can't even learn the slug of a hidden entry.
  */
-export function resolveWikilinks(body: string, known: ReadonlySet<string>): string {
+export function resolveWikilinks(body: string, known: ReadonlySet<string>, base = '/lore'): string {
 	return body.replace(WIKILINK, (_match, target: string, label?: string) => {
 		const shown = escapeText((label ?? target).trim());
 		const slug = slugify(target);
-		return known.has(slug) ? `[${shown}](/lore/${slug})` : shown;
+		return known.has(slug) ? `[${shown}](${base}/${slug})` : shown;
 	});
 }
 

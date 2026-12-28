@@ -23,16 +23,18 @@ import { staleAppCaches } from '#lib/storage/cache-names.ts';
 const CACHE = `cybrdek-${version}`;
 
 /** Pages to cache up front, so the app opens offline even on a fresh install. */
-const PAGES = ['/', '/characters', '/characters/new', '/dice', '/rules', '/rules/net', '/lore', '/map', '/combat', '/net', '/gm', '/account', '/campaigns'];
+const CAMPAIGN_SHELL = '/campaigns/00000000-0000-4000-8000-000000000000/map';
+const PAGES = ['/', '/characters', '/characters/new', '/dice', '/rules', '/rules/net', '/map', CAMPAIGN_SHELL, '/account', '/campaigns'];
 /** Any /characters/<id> page offline is served from this one cached copy. */
 const CHARACTER_SHELL = '/characters/_offline';
 /** Any /lore/<entry> (or /lore/<entry>/edit) page offline uses this copy. */
-const LORE_SHELL = '/lore/_offline';
+const LEGACY_SHELL = '/map';
 
 /** Which cached shell serves an uncached page offline. */
 function offlineShell(pathname: string): string {
 	if (pathname.startsWith('/characters/')) return CHARACTER_SHELL;
-	if (pathname.startsWith('/lore/')) return LORE_SHELL;
+	if (/^\/campaigns\/[0-9a-f-]{36}(?:\/|$)/i.test(pathname)) return CAMPAIGN_SHELL;
+	if (/^\/(map|combat|net|vtt|lore|journal|messages|npcs)(?:\/|$)|^\/campaigns\/(party|stash|calendar|timeline)(?:\/|$)/.test(pathname)) return LEGACY_SHELL;
 	return '/';
 }
 
@@ -47,7 +49,7 @@ self.addEventListener('install', (event) => {
 	event.waitUntil(
 		(async () => {
 			const cache = await caches.open(CACHE);
-			await cache.addAll([...APP_FILES, ...PAGES, CHARACTER_SHELL, LORE_SHELL]);
+			await cache.addAll([...APP_FILES, ...PAGES, CHARACTER_SHELL]);
 			await self.skipWaiting(); // take over without waiting for old tabs to close
 		})()
 	);
