@@ -55,6 +55,8 @@ body {
 	font-family: var(--f-mono);
 	font-size: clamp(14px, 0.4vw + 10px, 16px);
 	line-height: 1.5;
+	/* A word too long for its line (a long campaign name, say) breaks rather than widening the page (#214). */
+	overflow-wrap: break-word;
 }
 
 /* Faint CRT scanlines over everything */
@@ -95,8 +97,6 @@ h3 {
 
 h1 {
 	font-size: 1.4rem;
-	/* A long word wraps instead of pushing a narrow, text-enlarged page sideways (#214). */
-	overflow-wrap: anywhere;
 }
 
 h2 {
