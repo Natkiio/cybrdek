@@ -1,38 +1,38 @@
 # Cybrdek
 
-**An offline-first Cyberpunk RED companion app for desktop and mobile, used by 20+ users.**
+**An online Cyberpunk RED companion app for desktop and mobile, used by 20+ users.**
 
-Cybrdek brings character sheets, dice rolls, searchable rulebooks and campaign information into one terminal-styled interface. It runs in the browser or as an installed progressive web app (PWA), so players can keep their character and rules available at the table, even without an internet connection.
+Cybrdek brings character sheets, dice rolls, searchable rulebooks and campaign information into one terminal-styled interface. It runs in the browser or as an installed progressive web app (PWA), giving players and GMs a shared place to run their campaign at the table.
 
 [Open the app](https://cybrdek.com) · [Report an issue](https://github.com/Natkiio/cybrdek/issues) · [Project portfolio](https://natkiio-cybr-cv.vercel.app/)
 
-The app is actively developed. Character data is stored on each device; shared campaign content uses Supabase.
+The app is actively developed as an online app. Accounts, character sync and shared campaign content use Supabase. Older offline features are being retired; offline use is no longer a supported goal.
 
 ## Features
 
 - **Character management:** create and manage Cyberpunk RED characters, track skills and derived stats, manage gear and armour, apply damage and spend Improvement Points.
 - **Dice and skill checks:** roll dice and resolve system-specific checks, with a roll history available in the interface.
 - **Portable character backups:** export and import versioned JSON files, with validation before imported data reaches local storage.
-- **Local rulebook reader:** open your own PDF, search its text and read it offline. The file stays in your browser rather than being uploaded to a server.
+- **Local rulebook reader:** open your own PDF and search its text. The file stays in your browser rather than being uploaded to a server.
 - **Interactive campaign map:** explore Voyage City through districts, wards and places, with pan, zoom, touch and keyboard controls, map pins and links to campaign lore.
-- **Campaign wiki and GM tools:** browse linked lore entries; authorised Game Masters can manage campaign content and its visibility. Previously cached player-visible lore remains available offline.
-- **Installable interface:** a mobile-first layout with a terminal/CRT aesthetic, self-hosted fonts and a service worker for offline access.
+- **Campaign wiki and GM tools:** browse linked lore entries; authorised Game Masters can manage campaign content and its visibility.
+- **Installable interface:** a mobile-first layout with a terminal/CRT aesthetic and self-hosted fonts, available in the browser or installed as a PWA.
 
 ## Technical approach
 
-### Local data and offline access
+### Character data and local files
 
-Character records live in IndexedDB through Dexie. A service worker caches app assets and page shells, while rulebook bytes, extracted text and the search index are stored in a separate browser database. Character data and imported PDFs are not automatically synchronised between devices.
+Signed-in characters synchronise with Supabase. The current implementation also keeps a working copy in IndexedDB through Dexie and queues local changes for sync. This storage and sync flow is being revised as offline support is removed; a local save alone does not confirm that a change reached the server.
 
-PDF.js renders locally supplied PDFs. A word-to-page index supports multi-word searches without a server request. The reader bundles its worker, fonts and supporting assets for offline use.
+PDF.js renders locally supplied PDFs. Rulebook bytes, extracted text and the search index are stored in a separate browser database. A word-to-page index supports multi-word searches without uploading the PDF. Imported PDFs do not synchronise between devices.
 
-The map precaches a smaller overview and downloads higher-resolution detail when needed. If that detail has not been cached, offline navigation falls back to the overview. See the [map implementation notes](src/lib/map/README.md).
+The map uses a smaller overview and downloads higher-resolution detail when needed. See the [map implementation notes](src/lib/map/README.md).
 
 ### Shared content and permissions
 
 Supabase provides PostgreSQL storage and magic-link authentication for shared campaign content. SQL migrations define the schema and row-level security policies: players can read published content, while only authorised GMs can edit it or access hidden entries. Permissions are enforced in the database as well as reflected in the UI.
 
-The campaign wiki caches player-visible entries for offline reading. Signing in or editing shared content requires a connection; the cache is a reading fallback, not an offline editing queue.
+Signing in and working with shared campaign content require a connection. The current code still includes a service worker and older lore and map caches; their removal is part of the transition to online-only operation.
 
 ### Rules and interface separation
 
@@ -46,7 +46,7 @@ Shared engine types and dice logic are separate from Cyberpunk RED data and rule
 | On-device storage | IndexedDB, Dexie |
 | Shared backend | Supabase Auth, PostgreSQL, row-level security |
 | Documents | PDF.js, local text extraction and search |
-| Offline support | Service worker, Cache API, web app manifest |
+| Installation | Web app manifest |
 | Testing | Vitest, Playwright, fake-indexeddb |
 | Continuous integration | GitHub Actions: type-checking, tests and production build |
 
@@ -91,7 +91,7 @@ npx playwright install chromium
 npm run test:rulebook
 ```
 
-Despite its historical name, `test:rulebook` builds the app and runs the full Playwright suite, including rulebook, map and offline-lore checks. Playwright starts the preview server automatically.
+Despite its historical name, `test:rulebook` builds the app and runs the full Playwright suite, including rulebook, map and campaign checks. Playwright starts the preview server automatically.
 
 To use an existing Chromium installation, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to its executable path. To run just the rulebook browser tests after building:
 
@@ -99,7 +99,7 @@ To use an existing Chromium installation, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` t
 npx playwright test tests/e2e/rulebook.pw.ts
 ```
 
-Unit tests cover rules calculations, dice notation, character import validation, PDF search, lore caching and map geometry. Browser tests exercise offline reading and map interaction. PDF tests generate synthetic documents; they do not use copyrighted rulebooks. [GitHub Actions](.github/workflows/ci.yml) runs type-checking, unit tests, the production build and browser tests on pull requests and pushes to `main`.
+Unit tests cover rules calculations, dice notation, character import validation, PDF search, lore caching and map geometry. Browser tests exercise the reader, map interaction and campaign flows. Existing offline regression tests remain until the corresponding implementation is retired. PDF tests generate synthetic documents; they do not use copyrighted rulebooks. [GitHub Actions](.github/workflows/ci.yml) runs type-checking, unit tests, the production build and browser tests on pull requests and pushes to `main`.
 
 ## Project structure
 
@@ -120,7 +120,7 @@ tests/e2e/           Playwright browser tests
 
 ## Data and rulebooks
 
-Character data and PDFs are stored in the current browser. Export character backups before clearing site data or moving to another device. Removing an imported book deletes its local record; clearing site data also removes local characters, imported books and cached content.
+Signed-in characters synchronise with the server; working copies and imported PDFs are also stored in the current browser. Confirm that character changes have synced and export a backup before clearing site data or moving to another device. Removing an imported book deletes its local record; clearing site data also removes local character copies, unsynced changes, imported books and cached content.
 
 The reader accepts PDFs up to 250 MB. Text search needs a text layer: image-only scans can be viewed, but OCR and password-protected PDFs are not supported. Search uses whole words, ignores case and accents, and requires every query word to occur on the same page. Page numbers include covers and other front matter.
 
