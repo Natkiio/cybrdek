@@ -95,6 +95,8 @@ h3 {
 
 h1 {
 	font-size: 1.4rem;
+	/* A long word wraps instead of pushing a narrow, text-enlarged page sideways (#214). */
+	overflow-wrap: anywhere;
 }
 
 h2 {
