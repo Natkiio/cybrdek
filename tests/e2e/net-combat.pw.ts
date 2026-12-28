@@ -1,3 +1,4 @@
+import { openAs, campaignUrl } from './campaign-access.ts';
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import { PGlite } from '@electric-sql/pglite';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -114,6 +115,7 @@ async function connect(context: BrowserContext, user: string) {
 		else return json([]);
 		return result.code ? json({ code: result.code, message: 'Rejected' }, 400) : json(result.data);
 	});
+	await openAs(context, { role: user === GM ? 'gm' : 'player' });
 }
 async function fixture() {
 	await db.exec(
@@ -154,7 +156,7 @@ test('NET and meatspace share a persisted GM fight, with real SQL redaction for 
 	await fixture();
 	await connect(page.context(), GM);
 	await page.addInitScript(() => (Math.random = () => 0.5));
-	await page.goto('/combat');
+	await page.goto(campaignUrl('combat'));
 	await page.getByRole('button', { name: 'START FIGHT', exact: true }).click();
 	// The turn console's NET actions for whoever the panel is showing.
 	const net = page.getByRole('group', { name: /^NET actions for/ });
@@ -204,7 +206,7 @@ test('NET and meatspace share a persisted GM fight, with real SQL redaction for 
 	await connect(context, PLAYER);
 	const player = await context.newPage();
 	const response = player.waitForResponse((r) => r.url().includes('/rpc/campaign_encounter_view'));
-	await player.goto('/combat');
+	await player.goto(campaignUrl('combat'));
 	const payload = await (await response).json();
 	expect(JSON.stringify(payload)).not.toMatch(/"net":|hardware|targetId|activatedRound|savedPhase/);
 	expect(payload.encounter.combatants.find((c: any) => c.id === 'ice')).not.toHaveProperty(
@@ -222,7 +224,7 @@ test('GM can create NPC runners and security from the combat UI before starting 
 	page
 }) => {
 	await connect(page.context(), GM);
-	await page.goto('/combat');
+	await page.goto(campaignUrl('combat'));
 	await page.getByRole('button', { name: 'NEW ENCOUNTER', exact: true }).click();
 	// The turn console's NET actions for whoever the panel is showing.
 	const net = page.getByRole('group', { name: /^NET actions for/ });
@@ -244,7 +246,7 @@ test('turn console: act on someone else, jump back, and NEXT TURN follows whoeve
 	await fixture();
 	await connect(page.context(), GM);
 	await page.addInitScript(() => (Math.random = () => 0.5));
-	await page.goto('/combat');
+	await page.goto(campaignUrl('combat'));
 	await page.getByRole('button', { name: 'START FIGHT', exact: true }).click();
 	const row = (name: string) =>
 		page.getByRole('list', { name: 'Initiative queue' }).getByRole('button', { name: new RegExp(name) });
@@ -291,7 +293,7 @@ test('turn console: long names wrap, the panel follows a new Round, and the lapt
 	// Real dice here: two NPCs with a fixed roll would tie on initiative forever.
 	// Laptop, before any encounter: the roll log is there.
 	await page.setViewportSize({ width: 1280, height: 860 });
-	await page.goto('/combat');
+	await page.goto(campaignUrl('combat'));
 	await expect(page.getByRole('button', { name: 'NEW ENCOUNTER', exact: true })).toBeVisible();
 	await expect(page.getByText('ROLL LOG', { exact: true })).toBeVisible();
 

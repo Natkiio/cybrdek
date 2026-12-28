@@ -40,7 +40,7 @@
 	<MoonStage labelledby="reset-title">
 		<div class="login">
 			<div class="readout" aria-hidden="true">
-				<span>&gt; LINK NIGHT CITY NET ....... OK</span>
+				<span>&gt; LINK THE NET .............. OK</span>
 				<span>&gt; {screen.read}{dots(screen.read)}{gm.recovering ? 'OPEN' : 'HALT'}</span>
 			</div>
 			<h1 id="reset-title">{screen.title}</h1>

@@ -1,3 +1,4 @@
+import { openAs, campaignUrl } from './campaign-access.ts';
 import { test, expect, type Page, type Route } from '@playwright/test';
 
 // A player picks a character for a campaign, and the GM sees the party (#52).
@@ -32,6 +33,7 @@ async function setup(page: Page, opts: { user: string; role: 'gm' | 'player'; ro
 		const body = JSON.parse(req.postData() ?? '{}');
 		const json = (value: unknown, status = 200) =>
 			route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(value) });
+		if (path.endsWith('/rpc/join_campaign')) return json(GAME);
 		if (path.endsWith('/rpc/is_campaign_gm')) return json(opts.role === 'gm');
 		if (path.endsWith('/rpc/set_character_campaign')) {
 			placed.push({ id: body.character_id, campaign: body.campaign });
@@ -45,7 +47,7 @@ async function setup(page: Page, opts: { user: string; role: 'gm' | 'player'; ro
 		}
 		if (path.endsWith('/campaign_members')) return json([{ campaign_id: GAME, role: opts.role }]);
 		if (path.endsWith('/campaign_invites')) return json({ code: 'secret-code' });
-		if (path.endsWith('/campaigns')) return json([{ id: GAME, name: 'Friend Game', is_public: false }]);
+		if (path.endsWith('/campaigns')) return json(url.searchParams.get('select') === 'id,name,is_public' ? { id: GAME, name: 'Friend Game', is_public: false } : [{ id: GAME, name: 'Friend Game', is_public: false }]);
 		return json(path.includes('/auth/') ? {} : []);
 	});
 	await page.addInitScript(
@@ -65,6 +67,7 @@ async function setup(page: Page, opts: { user: string; role: 'gm' | 'player'; ro
 		},
 		[REF, opts.user, GAME]
 	);
+	await openAs(page, { id: GAME, name: 'Friend Game', role: opts.role });
 	return placed;
 }
 
@@ -79,7 +82,7 @@ const row = (user_id: string, id: string, name: string, campaign_id: string | nu
 
 test('a player picks a character, and can take it back out', async ({ page }) => {
 	const placed = await setup(page, { user: 'p1', role: 'player', rows: [row('p1', 'v', 'Vex'), row('p1', 'k', 'Kit')] });
-	await page.goto('/campaigns');
+	await page.goto(campaignUrl('', GAME));
 	const panel = page.locator('section.panel').filter({ hasText: 'YOUR CHARACTER' });
 	await expect(panel.getByText('Vex')).toBeVisible();
 	await expect(panel.getByText('Your GM will see their sheet')).toBeVisible();
@@ -96,7 +99,7 @@ test('a player picks a character, and can take it back out', async ({ page }) =>
 
 test('a player with no characters is told how to get one', async ({ page }) => {
 	await setup(page, { user: 'p1', role: 'player', rows: [] });
-	await page.goto('/campaigns');
+	await page.goto(campaignUrl('', GAME));
 	await expect(page.getByRole('link', { name: 'Make one' })).toBeVisible();
 });
 
@@ -106,7 +109,7 @@ test('the GM sees the party with HP and IP, and no picker', async ({ page }) => 
 		role: 'gm',
 		rows: [row('p1', 'v', 'Vex', GAME, { currentHp: 12, ip: 40 }), row('p2', 'k', 'Kit', GAME)]
 	});
-	await page.goto('/campaigns');
+	await page.goto(campaignUrl('', GAME));
 	const panel = page.locator('section.panel').filter({ hasText: 'THE PARTY' });
 	const vex = panel.locator('li').filter({ hasText: 'Vex' });
 	await expect(vex).toContainText('Solo 4');
@@ -121,6 +124,6 @@ test('joining from an invite lands on the picker', async ({ page }) => {
 	await page.goto('/join/abc123');
 	await expect(page.getByLabel('Campaign display name')).toHaveValue('');
 	await page.getByRole('button', { name: 'SKIP FOR NOW' }).click();
-	await expect(page).toHaveURL(/\/campaigns$/);
+	await expect(page).toHaveURL(new RegExp(campaignUrl('', GAME) + '$'));
 	await expect(page.getByRole('button', { name: 'PLAY THIS CHARACTER' })).toBeVisible();
 });

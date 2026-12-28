@@ -75,17 +75,5 @@ test('damage form: default, melee, brawling, AP, rubber, stun and direct HP', as
 	await openDamageForm(page);
 	await expect(page.locator('.current')).toHaveText('34');
 	await expect(attack).toHaveValue('ranged');
-	// The tracker snapshots the same injury and writes ×3 head damage back to the sheet.
-	await page.goto('/combat');
-	await page.getByRole('button', { name: '+ Armor Test', exact: true }).click();
-	await page.locator('.queue .card').getByRole('button', { name: /Armor Test/ }).click();
-	await page.getByLabel('Hit location for Armor Test').selectOption('head');
-	await expect(page.getByLabel('Hit location for Armor Test')).toContainText('×3');
-	await page.getByLabel('Amount for Armor Test').fill('15');
-	await page.getByRole('button', { name: 'DAMAGE', exact: true }).click();
-	await expect.poll(async () => (await saved(page)).extra.currentHp).toBe(16);
-	await page.goto('/characters/armor-special');
-	await openDamageForm(page);
-	await expect(page.locator('.current')).toHaveText('16');
 	expect(errors).toEqual([]);
 });

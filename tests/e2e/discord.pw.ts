@@ -1,3 +1,4 @@
+import { campaignUrl } from './campaign-access.ts';
 import { expect, test, type Page } from '@playwright/test';
 
 // Discord (#86): the GM connects a webhook that never comes back to the page,
@@ -51,7 +52,7 @@ async function fake(page: Page, isGm: boolean) {
 test('the GM connects Discord; the URL is never shown again', async ({ page }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
 	const state = await fake(page, true);
-	await page.goto('/campaigns');
+	await page.goto(campaignUrl());
 	const panel = page.locator('section.panel').filter({ has: page.getByText('DISCORD', { exact: true }) });
 	await panel.getByLabel('Discord webhook URL').fill('https://example.com/nope');
 	await panel.getByRole('button', { name: 'CONNECT' }).click();
@@ -71,7 +72,7 @@ test('the GM connects Discord; the URL is never shown again', async ({ page }) =
 test("a player posts their own shared roll, not someone else's", async ({ page }) => {
 	const state = await fake(page, false);
 	state.connected = true;
-	await page.goto('/dice');
+	await page.goto(campaignUrl('dice'));
 	const mine = page.locator('li').filter({ hasText: 'Handgun' });
 	const theirs = page.locator('li').filter({ hasText: 'Brawling' });
 	await expect(mine).toBeVisible();

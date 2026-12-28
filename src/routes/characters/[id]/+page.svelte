@@ -46,11 +46,66 @@
 	import { characterSync } from '#lib/sync/characters.svelte.ts';
 	import NetRunPanel from '#lib/components/sheet/NetRunPanel.svelte';
 	import { accessRange, actionsLeft, netRunOf, positionOf, seesMeatspace, spendAction, stillRunning, type NetRun } from '#lib/rulesets/red/netrun.ts';
-	import { campaign } from '#lib/campaigns/current.svelte.ts';
+	import { myRole } from '#lib/campaigns/api.ts';
+	import { characterCampaign } from '#lib/campaigns/party.ts';
+	import { startCampaignRolls } from '#lib/rolls/campaign.svelte.ts';
+	let assignment = $state<{owner: string; character: string; campaign: string | null} | null>(null);
+	const sheetCampaign = $derived(assignment && assignment.owner === gm.userId && assignment.character === page.params.id ? assignment.campaign : null);
+	$effect(() => {
+		const owner = gm.userId;
+		const id = page.params.id;
+		assignment = null;
+		if (!owner || !id) return;
+		let current = true;
+		void characterCampaign(owner, id).then(campaign => {
+			if (current) assignment = { owner, character: id, campaign };
+		});
+		return () => { current = false; };
+	});
+	let sheetGm = $state(false);
+	$effect(() => {
+		const id = sheetCampaign;
+		const owner = gm.userId;
+		sheetGm = false;
+		if (!id || !owner) return;
+		let current = true;
+		void myRole(id, owner).then(role => { if (current) sheetGm = role === 'gm'; });
+		return () => { current = false; };
+	});
+	$effect(() => {
+		const id = sheetCampaign;
+		const owner = gm.userId;
+		if (id && owner) return untrack(() => startCampaignRolls(id, owner));
+	});
 	import { gm } from '#lib/supabase/gm.svelte.ts';
+	import { cachedRentClock, rentClockFor, type RentClock } from '#lib/calendar/rent-clock.ts';
 	import CharacterPortrait from '#lib/components/CharacterPortrait.svelte';
 
 	let character = $state<Character | undefined>(undefined);
+	// Rent counts in the campaign's game time when the character is in one (#82).
+	// null until the clock is known: dated money changes wait for it.
+	let rentDay = $state<RentClock | null>(null);
+	const characterId = $derived(character?.id);
+	let clockFor = ''; // the character and account the shown clock belongs to
+	$effect(() => {
+		const id = characterId;
+		const owner = gm.userId ?? null;
+		if (!id) return;
+		clockFor = `${owner}:${id}`;
+		rentDay = cachedRentClock(id, owner, localToday());
+		void refreshRentDay();
+	});
+	/** Ask again (the GM may have moved the date); the answer only lands if it's still this sheet. */
+	async function refreshRentDay(): Promise<string | null> {
+		const id = characterId;
+		if (!id) return null;
+		const mine = clockFor;
+		const clock = await rentClockFor(id, gm.userId ?? null, localToday());
+		if (mine !== clockFor) return null;
+		if (clock) rentDay = clock;
+		// Only this answer counts: an older clock on screen may belong to another campaign.
+		return clock?.today ?? null;
+	}
 	let loaded = $state(false);
 	let showAllSkills = $state(false);
 	// Find one skill fast: a search looks through every skill, trained or not.
@@ -494,7 +549,7 @@
 						run={netRun}
 						seesMeat={seesMeatspace(gear, cyberware)}
 						range={accessRange(decks)}
-						campaignId={campaign.id}
+						campaignId={sheetCampaign}
 						signedIn={!!gm.userId}
 						onchange={saveRun}
 						perTurn={netActions(roleRank)}
@@ -540,21 +595,24 @@
 					{roleRank}
 					onchange={improve}
 				/>
-				<UpkeepPanel
+				<UpkeepPanel campaignId={sheetCampaign}
 					eb={ebOf(character.extra)}
 					upkeep={upkeepOf(character.extra)}
-					today={localToday()}
+					today={rentDay?.today ?? localToday()}
+					gameDay={rentDay?.game?.day}
+					clockKnown={!!rentDay}
+					freshToday={refreshRentDay}
 					onchange={(change) => update(change)}
 				/>
 				{#if inAccount && character}<CharacterHistory id={character.id} onrestore={restore} />{/if}
-				{#if !wide}<RollLog characterId={character.id} />{/if}
+				{#if !wide}<RollLog canHide={sheetGm} campaignId={sheetCampaign} characterId={character.id} />{/if}
 			{/if}
 		</div>
 
 		{#if wide}
 			<aside class="side">
 				{@render statsPanel(character)}
-				<RollLog characterId={character.id} />
+				<RollLog canHide={sheetGm} campaignId={sheetCampaign} characterId={character.id} />
 			</aside>
 		{/if}
 	</div>

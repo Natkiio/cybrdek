@@ -3,11 +3,11 @@
 // A `.svelte.ts` module can hold runes, so `gm` is one shared reactive object:
 // any component that reads gm.isGm re-renders when it changes.
 //
-// isGm comes from the database function public.is_campaign_gm(), for the
+// The gated campaign layout sets isGm from verified membership in the
 // current campaign. It only decides what the UI shows; the real protection is
 // row-level security on every table.
 
-import { campaign, VOYAGE_CITY_ID } from '#lib/campaigns/current.svelte.ts';
+import { openedCampaignId } from '#lib/campaigns/current.svelte.ts';
 import { clearPrivateCaches } from '#lib/lore/api.ts';
 import { clearMapCaches, setMapViewer } from '#lib/map/campaign-maps.ts';
 import { clearPortraitCaches } from '#lib/portraits.ts';
@@ -63,12 +63,7 @@ export function clearRecovery() {
 	gm.recovering = false;
 }
 
-const GM_CHECK_TIMEOUT_MS = 10000;
-
 let started = false;
-// Bumped on every session change. A GM lookup that finishes after a newer
-// change (sign-out, another account) is stale and gets ignored.
-let generation = 0;
 // The account this page loaded for: undefined until the first session event.
 let pageUser: string | null | undefined;
 
@@ -90,7 +85,7 @@ export function startGmSession() {
 		// A private campaign's pages hold what this account was allowed to see,
 		// and gm.isGm can stay false from one player to the next. So when the
 		// account changes, here or in another tab, start every page clean.
-		if (pageUser !== undefined && userId !== pageUser && campaign.id !== VOYAGE_CITY_ID) {
+		if (pageUser !== undefined && userId !== pageUser && openedCampaignId() !== null) {
 			location.reload();
 			return;
 		}
@@ -104,45 +99,68 @@ export function startGmSession() {
 		setMapViewer(userId); // map caches are kept per account
 		// A different person (or nobody) is never the GM until checked again.
 		if (!sameUser) gm.isGm = false;
-		// Don't await inside the callback: supabase-js warns that it can deadlock.
-		void refreshGm(++generation);
+		// Campaign access resolves separately in its route layout.
+		gm.ready = true;
 	});
 }
 
-async function refreshGm(mine: number) {
-	if (!gm.email) {
-		gm.isGm = false;
-		gm.ready = true;
-		return;
-	}
-	// A stalled connection (bad venue wifi) must not leave `ready` false forever.
-	const { data, error } = await supabase()
-		.rpc('is_campaign_gm', { campaign: campaign.id })
-		.abortSignal(AbortSignal.timeout(GM_CHECK_TIMEOUT_MS));
-	if (mine !== generation) return; // the session changed while we waited
-	gm.isGm = !error && data === true;
-	gm.ready = true;
-}
 
 function friendly(error: { code?: string; message: string } | null): string | null {
 	if (!error) return null;
 	if (error.code === 'invalid_credentials') return 'Wrong email or password.';
-	if (error.code === 'user_already_exists') return 'That email already has an account. Sign in instead.';
+	if (error.code === 'email_not_confirmed') return 'Confirm your email first. Check your inbox, or send the link again.';
 	if (error.code === 'same_password') return "That's your current password. Choose a new one.";
 	if (error.code === 'weak_password') return 'That password is too weak. Use at least 8 characters.';
 	return error.message;
 }
 
-/** Sign in with a password. Returns a readable error, or null. */
-export async function signIn(email: string, password: string): Promise<string | null> {
+/** Sign in with a password. Returns a readable error, or null. `unconfirmed` is
+ *  true when the account exists but its email isn't confirmed yet (#206). */
+export async function signIn(email: string, password: string): Promise<{ error: string | null; unconfirmed: boolean }> {
 	const { error } = await supabase().auth.signInWithPassword({ email: email.trim(), password });
-	return friendly(error);
+	return { error: friendly(error), unconfirmed: error?.code === 'email_not_confirmed' };
 }
 
-/** Create an account. Email confirmation is off, so this signs in straight away. */
-export async function signUp(email: string, password: string): Promise<string | null> {
-	const { error } = await supabase().auth.signUp({ email: email.trim(), password });
-	return friendly(error);
+/** Where a confirmation link brings you back to: the invite you started from,
+ *  so it still joins once you're confirmed, or Home. */
+function confirmReturn(returnPath: string) {
+	return `${location.origin}${returnPath}`;
+}
+
+/** Create an account. With email confirmation on, there's no session until the
+ *  link in the email is opened: `needsConfirm` says so (#206). Supabase also
+ *  answers this way for an address that already has an account, so the screen
+ *  that follows must not claim the account is new. */
+export async function signUp(
+	email: string,
+	password: string,
+	returnPath = '/'
+): Promise<{ error: string | null; needsConfirm: boolean }> {
+	const { data, error } = await supabase().auth.signUp({
+		email: email.trim(),
+		password,
+		options: { emailRedirectTo: confirmReturn(returnPath) }
+	});
+	// "Already has an account" gets the same neutral screen as a new address, so
+	// sign-up never tells anyone which addresses have accounts.
+	if (error?.code === 'user_already_exists') return { error: null, needsConfirm: true };
+	if (error) return { error: friendly(error), needsConfirm: false };
+	return { error: null, needsConfirm: !data.session };
+}
+
+/** Send the sign-up confirmation email again. Same rules as the reset email:
+ *  one message for any failure, whatever the account. */
+export async function resendConfirmation(email: string, returnPath = '/'): Promise<string | null> {
+	try {
+		const { error } = await supabase().auth.resend({
+			type: 'signup',
+			email: email.trim(),
+			options: { emailRedirectTo: confirmReturn(returnPath) }
+		});
+		return error ? SEND_FAILED : null;
+	} catch {
+		return SEND_FAILED;
+	}
 }
 
 /** Email a password-reset link that comes back to /account/reset.

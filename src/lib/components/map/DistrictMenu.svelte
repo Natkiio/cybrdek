@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { campaignPath } from '#lib/campaigns/paths.ts';
+	import { campaign } from '#lib/campaigns/current.svelte.ts';
 	import type { LoreEntry } from '#lib/lore/types.ts';
 	import type { District } from '#lib/map/districts.ts';
 	import { PIN_CATEGORY_LABELS, type DistrictPlaces, type MapPin } from '#lib/map/pins.ts';
@@ -50,7 +52,7 @@
 			{#if isGm && !pin.visible}<span class="hidden">GM ONLY</span>{/if}
 			{#if lore?.summary}<span class="summary">{lore.summary}</span>{/if}
 		</button>
-		{#if lore}<a class="read" href="/lore/{lore.slug}">LORE →</a>{/if}
+		{#if lore}<a class="read" href={campaignPath(campaign.id, `lore/${lore.slug}`)}>LORE →</a>{/if}
 	</li>
 {/snippet}
 
@@ -64,7 +66,7 @@
 		<button type="button" class="close" aria-label="Close district menu" onclick={onclose}>×</button>
 	</div>
 		{#if districtLore?.summary}<p class="dim">{districtLore.summary}</p>{/if}
-		{#if districtLore}<a class="read" href="/lore/{districtLore.slug}">READ LORE →</a>{/if}
+		{#if districtLore}<a class="read" href={campaignPath(campaign.id, `lore/${districtLore.slug}`)}>READ LORE →</a>{/if}
 		{#if isGm && onfocus}<button type="button" class="focus-area" onclick={() => onfocus?.(places.district)}>FOCUS DISTRICT</button>{/if}
 		<p class="dim small">
 			{places.wards.length} {places.wards.length === 1 ? 'ward' : 'wards'} · {count}
@@ -76,7 +78,7 @@
 			<div class="ward" id="ward-{ward.id}" class:focus={ward.id === focusWardId}>
 				<h3>
 					{ward.name}
-					{#if wardLore}<a class="read small" href="/lore/{wardLore.slug}">LORE →</a>{/if}
+					{#if wardLore}<a class="read small" href={campaignPath(campaign.id, `lore/${wardLore.slug}`)}>LORE →</a>{/if}
 				</h3>
 				{#if isGm && onfocus}<button type="button" class="focus-area" onclick={() => onfocus?.(ward)}>FOCUS WARD</button>{/if}
 				{#if inWard.length}

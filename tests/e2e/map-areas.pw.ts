@@ -1,6 +1,12 @@
+import { signedIn } from './signed-in.ts';
+import { openAs, campaignUrl } from './campaign-access.ts';
 import { test, expect, type Page } from '@playwright/test';
 
 test.use({ hasTouch: true });
+test.beforeEach(async ({page,context}) => {
+ await signedIn(context);
+ await openAs(page, {role:'gm'});
+});
 const viewport = (page: Page) => page.getByRole('application', { name: /interactive map/ });
 async function position(page: Page, x: number, y: number) {
 	await viewport(page).scrollIntoViewIfNeeded();
@@ -36,7 +42,7 @@ async function remove(page: Page) {
 test('mouse drawing, validation, vertex drag, renaming and cancellation on a generic map', async ({ page }, testInfo) => {
 	const errors: string[] = [];
 	page.on('pageerror', (error) => errors.push(error.message));
-	await page.goto('/map/areas');
+	await page.goto(campaignUrl('map/areas'));
 	await expect(viewport(page)).toHaveAttribute('aria-label', 'Practice floorplan interactive map');
 	await expect(page.locator('.scene img')).toHaveAttribute('width', '900');
 	await draw(page, 'Market', [[100, 100], [700, 100]]);
@@ -75,7 +81,7 @@ test('mouse drawing, validation, vertex drag, renaming and cancellation on a gen
 test('touch drawing, tap-to-move, actual touch drag and safe district/ward reassignment', async ({ page, context }) => {
 	const errors: string[] = [];
 	page.on('pageerror', (error) => errors.push(error.message));
-	await page.goto('/map/areas');
+	await page.goto(campaignUrl('map/areas'));
 	await draw(page, 'North', [[50, 50], [800, 50], [800, 540], [50, 540]], true);
 	await save(page, 1);
 	await draw(page, 'South', [[500, 300], [850, 300], [850, 570], [500, 570]], true);
@@ -116,7 +122,7 @@ test('touch drawing, tap-to-move, actual touch drag and safe district/ward reass
 test('Voyage uses the generic format; local image upload changes dimensions and resets edits', async ({ page }) => {
 	const errors: string[] = [];
 	page.on('pageerror', (error) => errors.push(error.message));
-	await page.goto('/map/areas');
+	await page.goto(campaignUrl('map/areas'));
 	await page.getByRole('button', { name: 'VOYAGE CITY', exact: true }).click();
 	await expect(page.getByLabel('Area count')).toHaveText('13');
 	await expect(page.locator('.scene img')).toHaveAttribute('width', '3840');

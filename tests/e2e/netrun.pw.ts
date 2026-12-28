@@ -118,13 +118,17 @@ test('signed in: run a revealed campaign Architecture floor by floor', async ({ 
 			]
 		}]
 	};
-	await page.context().route(/supabase\.co/, (route) =>
-		route.fulfill({
+	await page.context().route(/supabase\.co/, (route) => {
+		const url = new URL(route.request().url());
+		if (url.pathname.endsWith('/characters') && url.searchParams.get('select') === 'campaign_id') {
+			return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ campaign_id: '00000000-0000-4000-8000-000000000001' }) });
+		}
+		return route.fulfill({
 			status: 200,
 			contentType: 'application/json',
 			body: JSON.stringify(new URL(route.request().url()).pathname.endsWith('/rpc/campaign_net_architectures') ? view : route.request().url().includes('/rpc/') ? false : [])
-		})
-	);
+		});
+	});
 	await seed(page, [{ id: 'g', kind: 'item', name: 'Virtuality Goggles', quantity: 1 }]);
 	await openFold(page, 'IN THE NET');
 	await page.locator('label.arch select').selectOption({ label: 'Zetatech Relay' });

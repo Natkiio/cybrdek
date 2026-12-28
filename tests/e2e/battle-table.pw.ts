@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
+import { campaignUrl, openAs } from './campaign-access.ts';
 
 // The battle table (#177) against a fake Supabase that keeps scenes and tokens
 // in memory. Who may see and move what is tested on real Postgres in
@@ -70,6 +71,7 @@ async function setup(page: Page, role: 'gm' | 'player', state: ReturnType<typeof
 			user: { id: me, aud: 'authenticated', email: 'someone@example.com', app_metadata: {}, user_metadata: {}, created_at: '' }
 		}));
 	}, [REF, GAME, ME]);
+	await openAs(page, { id: GAME, name: 'Home Game', role });
 }
 
 const tokenNamed = (page: Page, name: string) => page.getByRole('button', { name: new RegExp(`^${name}`) });
@@ -86,7 +88,7 @@ test('a player sees the table on a phone and moves only their own token', async 
 	await page.setViewportSize({ width: 360, height: 800 });
 	const state = world();
 	await setup(page, 'player', state);
-	await page.goto('/vtt');
+	await page.goto(campaignUrl('battle', GAME));
 	await expect(tokenNamed(page, 'Rook')).toBeVisible();
 	await expect(tokenNamed(page, 'Ganger')).toBeVisible();
 	await expect(page.getByRole('button', { name: /^Sniper/ })).toHaveCount(0);
@@ -110,7 +112,7 @@ test('a player sees the table on a phone and moves only their own token', async 
 test('a move from a stale view is refused and the token jumps to where it really is', async ({ page }) => {
 	const state = world();
 	await setup(page, 'player', state);
-	await page.goto('/vtt');
+	await page.goto(campaignUrl('battle', GAME));
 	await expect(tokenNamed(page, 'Rook')).toBeVisible();
 	// The GM moves Rook while this player's screen still shows the old spot.
 	Object.assign(state.tokens[0], { x: 595, y: 245, revision: 2 });
@@ -127,7 +129,7 @@ test('a move from a stale view is refused and the token jumps to where it really
 test('the GM sees hidden tokens and can show one to players', async ({ page }) => {
 	const state = world();
 	await setup(page, 'gm', state);
-	await page.goto('/vtt');
+	await page.goto(campaignUrl('battle', GAME));
 	await expect(tokenNamed(page, 'Sniper')).toHaveAttribute('aria-label', 'Sniper, hidden from players, arrow keys move it');
 	await tokenNamed(page, 'Sniper').click();
 	await page.getByRole('button', { name: 'SHOW TO PLAYERS' }).click();
@@ -158,7 +160,7 @@ test('a token the GM hides disappears for players as soon as the table signal ti
 			} else if (event === 'heartbeat') ws.send(JSON.stringify([null, ref, topic, 'phx_reply', { status: 'ok', response: {} }]));
 		});
 	});
-	await page.goto('/vtt');
+	await page.goto(campaignUrl('battle', GAME));
 	await expect(tokenNamed(page, 'Ganger')).toBeVisible();
 	await expect.poll(() => subscribed.filter((t) => t.startsWith('vtt_'))).toEqual(['vtt_table_signals']);
 	state.tokens[1].hidden = true; // the GM hides Ganger
@@ -171,7 +173,7 @@ test('the ruler measures in squares and metres, and reads a weapon’s DV', asyn
 	await page.setViewportSize({ width: 360, height: 800 });
 	const state = world();
 	await setup(page, 'player', state);
-	await page.goto('/vtt');
+	await page.goto(campaignUrl('battle', GAME));
 	await expect(tokenNamed(page, 'Rook')).toBeVisible();
 	const readout = page.locator('.readout');
 

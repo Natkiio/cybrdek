@@ -1,4 +1,11 @@
 import { test, expect, type Page } from '@playwright/test';
+import { campaignUrl } from './campaign-access.ts';
+import { expectCampaign } from './nav.ts';
+
+// Like PostgREST: keep only the rows that match the query's eq. filters.
+const matching = <T extends Record<string, unknown>>(rows: T[], url: URL) =>
+	rows.filter((row) => [...url.searchParams].every(([key, value]) => !value.startsWith('eq.') || !(key in row) || String(row[key]) === value.slice(3)));
+
 
 const KEY = 'sb-hntlvhspyllaaidvxlox-auth-token';
 const GAME = 'c0000000-0000-4000-8000-000000000002';
@@ -40,9 +47,9 @@ async function setup(page: Page) {
 		}
 		if (path.endsWith('/campaigns')) {
 			const id = url.searchParams.get('id')?.replace('eq.', '');
-			return json(req.headers().accept?.includes('vnd.pgrst.object') ? games.find(g => g.id === id) : games);
+			return json(req.headers().accept?.includes('vnd.pgrst.object') ? games.find(g => g.id === id) : matching(games, url));
 		}
-		if (path.endsWith('/campaign_members')) return json(games.map(g => ({ campaign_id: g.id, role: 'player', display_name: fake.name })));
+		if (path.endsWith('/campaign_members')) return json(matching(games.map(g => ({ campaign_id: g.id, role: 'player', display_name: fake.name })), url));
 		return json([]);
 	});
 	await page.addInitScript(([key, value]) => {
@@ -75,9 +82,9 @@ test('join first, ask with an empty name, then save to that campaign and continu
 	await expect(page.getByRole('button', { name: 'SAVE AND CONTINUE' })).toBeDisabled();
 	await name(page).fill('  Vex  ');
 	await page.getByRole('button', { name: 'SAVE AND CONTINUE' }).click();
-	await expect(page).toHaveURL(/\/campaigns$/);
+	await expect(page).toHaveURL(new RegExp(`${campaignUrl('', GAME)}$`));
 	expect(fake.names).toEqual([{ campaign: GAME, member_name: 'Vex' }]);
-	await expect(page.getByRole('link', { name: 'CAMPAIGN: Friend Game' })).toBeVisible();
+	await expectCampaign(page, 'Friend Game');
 });
 
 test('skip leaves the existing name alone and continues to the campaign', async ({ page }) => {
@@ -86,7 +93,7 @@ test('skip leaves the existing name alone and continues to the campaign', async 
 	await expect(name(page)).toHaveValue('');
 	await name(page).fill('Unsubmitted draft');
 	await page.getByRole('button', { name: 'SKIP FOR NOW' }).click();
-	await expect(page).toHaveURL(/\/campaigns$/);
+	await expect(page).toHaveURL(new RegExp(`${campaignUrl('', GAME)}$`));
 	expect(fake.names).toEqual([]);
 	expect(fake.name).toBe('Existing name');
 });
@@ -102,7 +109,7 @@ test('a failed name save keeps the joined prompt and allows retry or skip', asyn
 	expect(fake.joined).toHaveLength(1);
 	fake.failName = false;
 	await page.getByRole('button', { name: 'SAVE AND CONTINUE' }).click();
-	await expect(page).toHaveURL(/\/campaigns$/);
+	await expect(page).toHaveURL(new RegExp(`${campaignUrl('', GAME)}$`));
 	expect(fake.names).toHaveLength(2);
 });
 

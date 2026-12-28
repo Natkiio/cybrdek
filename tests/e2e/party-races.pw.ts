@@ -1,4 +1,6 @@
+import { openAs, campaignUrl } from './campaign-access.ts';
 // Races in the campaign picker (review of #91), adapted from the reviewer's
+import { goToSection } from './nav.ts';
 // reproductions to assert the fixed behaviour.
 import { test, expect, type Page } from '@playwright/test';
 const GAME = '00000000-0000-4000-8000-000000000001';
@@ -59,6 +61,7 @@ async function setup(page: Page) {
 			sessionStorage.setItem('seeded', '1'); localStorage.setItem(key, JSON.stringify(value));
 		}
 	}, [AUTH_KEY, session('a')] as const);
+	await openAs(page);
 	return state;
 }
 
@@ -67,7 +70,7 @@ test("a slow reply for the last account never shows on the next account's picker
 	const state = await setup(page);
 	state.rows = [row('a', 'A private character name'), row('b', 'B character')];
 	state.holdPickerA = true;
-	await page.goto('/campaigns');
+	await page.goto(campaignUrl(''));
 	await expect.poll(() => !!state.releasePicker).toBe(true);
 	await page.evaluate(
 		([key, value]) => {
@@ -109,7 +112,8 @@ test('the picker waits for an upload already running, then lists the new charact
 		window.dispatchEvent(new Event('online'));
 	}, sheet('new', 'Just created'));
 	await expect.poll(() => !!state.releaseSave).toBe(true);
-	await page.getByRole('link', { name: 'CAMPAIGN: Voyage City', exact: true }).click();
+	await goToSection(page, 'YOUR CAMPAIGNS');
+	await page.getByRole('link', { name: /Voyage City/ }).first().click();
 	const panel = page.locator('section.panel').filter({ hasText: 'YOUR CHARACTER' });
 	await expect(panel.getByText('LOADING…')).toBeVisible();
 	await expect(panel.getByText('You have no characters in your account yet.', { exact: false })).toHaveCount(0);

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { campaign } from '#lib/campaigns/current.svelte.ts';
+	import { campaignPath } from '#lib/campaigns/paths.ts';
+	let { campaignId }: { campaignId: string } = $props();
 	import { myRole } from '#lib/campaigns/api.ts';
 	import { listSessions, sessionParty, setRsvp } from '#lib/campaigns/session-api.ts';
 	import { nextSession, relativeLabel, tally, type Answer, type Member, type Rsvp, type Session } from '#lib/campaigns/sessions.ts';
@@ -32,12 +33,12 @@
 		loading = true;
 		error = '';
 		try {
-			const membership = await myRole(campaign.id, userId);
+			const membership = await myRole(campaignId, userId);
 			if (!current()) return;
 			role = membership === 'gm' || membership === 'player' ? membership : null;
 			if (!role) { session = null; return; }
-			const found = nextSession(await listSessions(campaign.id));
-			const partyData = found ? await sessionParty(campaign.id, found.id) : null;
+			const found = nextSession(await listSessions(campaignId));
+			const partyData = found ? await sessionParty(campaignId, found.id) : null;
 			if (!current()) return;
 			session = found;
 			members = partyData?.members ?? [];
@@ -73,7 +74,7 @@
 		else {
 			error = '';
 			try {
-				const data = await sessionParty(campaign.id, session.id);
+				const data = await sessionParty(campaignId, session.id);
 				members = data.members;
 				answers = data.answers;
 			} catch { error = 'Answer saved, but the party tally could not refresh.'; }
@@ -102,7 +103,7 @@
 					{#if party.names[key as Answer | 'noAnswer'].length}<p><span>{key === 'noAnswer' ? 'NO ANSWER' : key.toUpperCase()}:</span> {party.names[key as Answer | 'noAnswer'].join(', ')}</p>{/if}
 				{/each}
 			</div>
-		{:else}<p class="dim">NO SESSION SCHEDULED</p>{#if role === 'gm'}<a href="/campaigns#schedule-session">SCHEDULE SESSION →</a>{/if}{/if}
+		{:else}<p class="dim">NO SESSION SCHEDULED</p>{#if role === 'gm'}<a href={campaignPath(campaignId) + '#schedule-session'}>SCHEDULE SESSION →</a>{/if}{/if}
 		{#if error}<p class="error" role="status">{error}</p>{/if}
 	</section>
 {/if}
