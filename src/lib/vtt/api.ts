@@ -20,7 +20,19 @@ export interface Scene {
 	name: string;
 	grid: Grid;
 	active: boolean;
+	/** Fog of war (#179): players see only revealed areas and the tokens in them. */
+	fog: boolean;
 }
+
+/** A revealed rectangle on a fogged scene, in map pixels. */
+export interface Reveal {
+	id: string;
+	x: number;
+	y: number;
+	w: number;
+	h: number;
+}
+export const MAX_REVEALS = 100;
 
 export interface Token {
 	id: string;
@@ -55,7 +67,8 @@ const sceneOf = (row: Record<string, unknown>): Scene => ({
 	mapId: row.map_id as string,
 	name: row.name as string,
 	grid: { size: Number(row.grid_size), x: Number(row.grid_x), y: Number(row.grid_y) },
-	active: row.active === true
+	active: row.active === true,
+	fog: row.fog === true
 });
 
 const tokenOf = (row: Record<string, unknown>): Token => ({
@@ -73,7 +86,7 @@ const tokenOf = (row: Record<string, unknown>): Token => ({
 });
 
 export async function loadScenes(campaignId: string): Promise<Result<Scene[]>> {
-	const { data, error } = await supabase().from('vtt_scenes').select('id, map_id, name, grid_size, grid_x, grid_y, active')
+	const { data, error } = await supabase().from('vtt_scenes').select('id, map_id, name, grid_size, grid_x, grid_y, active, fog')
 		.eq('campaign_id', campaignId).order('created_at').abortSignal(signal());
 	return error ? { ok: false, error: tableError(error) } : { ok: true, value: (data ?? []).map(sceneOf) };
 }
@@ -83,6 +96,13 @@ export async function loadTokens(sceneId: string): Promise<Result<Token[]>> {
 		.select('id, scene_id, label, owner_id, character_id, x, y, size, color, hidden, revision')
 		.eq('scene_id', sceneId).order('label').abortSignal(signal());
 	return error ? { ok: false, error: tableError(error) } : { ok: true, value: (data ?? []).map(tokenOf) };
+}
+
+export async function loadReveals(sceneId: string): Promise<Result<Reveal[]>> {
+	const { data, error } = await supabase().from('vtt_reveals').select('id, x, y, w, h')
+		.eq('scene_id', sceneId).order('created_at').abortSignal(signal());
+	return error ? { ok: false, error: tableError(error) }
+		: { ok: true, value: (data ?? []).map((r) => ({ id: r.id as string, x: Number(r.x), y: Number(r.y), w: Number(r.w), h: Number(r.h) })) };
 }
 
 const done = (error: { code?: string; message?: string } | null): string | null => (error ? tableError(error) : null);
@@ -97,6 +117,26 @@ export async function createScene(campaignId: string, mapId: string, name: strin
 export async function updateScene(sceneId: string, name: string, grid: Grid): Promise<string | null> {
 	const { error } = await supabase().from('vtt_scenes')
 		.update({ name: name.trim(), grid_size: grid.size, grid_x: grid.x, grid_y: grid.y }).eq('id', sceneId);
+	return done(error);
+}
+
+/** Turn fog of war on or off for a scene (the GM only). */
+export async function setFog(sceneId: string, fog: boolean): Promise<string | null> {
+	const { error } = await supabase().from('vtt_scenes').update({ fog }).eq('id', sceneId);
+	return done(error);
+}
+
+export async function addReveal(campaignId: string, sceneId: string, area: Omit<Reveal, 'id'>): Promise<string | null> {
+	const { error } = await supabase().from('vtt_reveals')
+		.insert({ scene_id: sceneId, campaign_id: campaignId, x: area.x, y: area.y, w: area.w, h: area.h });
+	return done(error);
+}
+
+/** Cover one revealed area again, or all of them with no id. */
+export async function coverAgain(sceneId: string, revealId?: string): Promise<string | null> {
+	let query = supabase().from('vtt_reveals').delete().eq('scene_id', sceneId);
+	if (revealId) query = query.eq('id', revealId);
+	const { error } = await query;
 	return done(error);
 }
 
