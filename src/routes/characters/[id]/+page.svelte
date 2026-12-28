@@ -78,9 +78,34 @@
 		if (id && owner) return untrack(() => startCampaignRolls(id, owner));
 	});
 	import { gm } from '#lib/supabase/gm.svelte.ts';
+	import { cachedRentClock, rentClockFor, type RentClock } from '#lib/calendar/rent-clock.ts';
 	import CharacterPortrait from '#lib/components/CharacterPortrait.svelte';
 
 	let character = $state<Character | undefined>(undefined);
+	// Rent counts in the campaign's game time when the character is in one (#82).
+	// null until the clock is known: dated money changes wait for it.
+	let rentDay = $state<RentClock | null>(null);
+	const characterId = $derived(character?.id);
+	let clockFor = ''; // the character and account the shown clock belongs to
+	$effect(() => {
+		const id = characterId;
+		const owner = gm.userId ?? null;
+		if (!id) return;
+		clockFor = `${owner}:${id}`;
+		rentDay = cachedRentClock(id, owner, localToday());
+		void refreshRentDay();
+	});
+	/** Ask again (the GM may have moved the date); the answer only lands if it's still this sheet. */
+	async function refreshRentDay(): Promise<string | null> {
+		const id = characterId;
+		if (!id) return null;
+		const mine = clockFor;
+		const clock = await rentClockFor(id, gm.userId ?? null, localToday());
+		if (mine !== clockFor) return null;
+		if (clock) rentDay = clock;
+		// Only this answer counts: an older clock on screen may belong to another campaign.
+		return clock?.today ?? null;
+	}
 	let loaded = $state(false);
 	let showAllSkills = $state(false);
 	// Find one skill fast: a search looks through every skill, trained or not.
@@ -573,7 +598,10 @@
 				<UpkeepPanel campaignId={sheetCampaign}
 					eb={ebOf(character.extra)}
 					upkeep={upkeepOf(character.extra)}
-					today={localToday()}
+					today={rentDay?.today ?? localToday()}
+					gameDay={rentDay?.game?.day}
+					clockKnown={!!rentDay}
+					freshToday={refreshRentDay}
 					onchange={(change) => update(change)}
 				/>
 				{#if inAccount && character}<CharacterHistory id={character.id} onrestore={restore} />{/if}
