@@ -7,7 +7,7 @@
 </script>
 
 <svelte:head><title>NET ARCHITECTURES // CYBRDEK</title></svelte:head>
-<h1>NET ARCHITECTURES</h1>
+<h1>NET</h1>
 <p><a href={campaignPath(campaign.id, 'net/table')}>TABLE VIEW →</a></p>
 {#if !gm.ready}<p>CHECKING SESSION…</p>
 {:else if !gm.userId}<p>

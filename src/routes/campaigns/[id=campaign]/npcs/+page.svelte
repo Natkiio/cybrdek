@@ -83,7 +83,7 @@
 
 <svelte:head><title>MY NPCS // CYBRDEK</title></svelte:head>
 <div class="npcs">
-	<h1>MY NPCS</h1>
+	<h1>NPCS</h1>
 	{#if !gm.session || !gm.ready}<p>CHECKING SESSION…</p>
 	{:else if !gm.userId}<p>Sign in to keep your NPC sheets with your account.</p><a href="/account">SIGN IN</a>
 	{:else if !gm.isGm}<p>NPC quick sheets are available to the GM.</p>

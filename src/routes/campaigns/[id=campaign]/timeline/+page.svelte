@@ -59,7 +59,7 @@
 
 <svelte:head><title>CAMPAIGN TIMELINE // CYBRDEK</title></svelte:head>
 <p><a href="/campaigns">← CAMPAIGN HQ</a></p>
-<h1>CAMPAIGN TIMELINE</h1>
+<h1>TIMELINE</h1>
 <p class="dim">Sessions and recaps for {campaign.name}.</p>
 {#if !gm.userId}
   <Panel><p><a href="/account">Sign in</a> to see your campaign timeline.</p></Panel>

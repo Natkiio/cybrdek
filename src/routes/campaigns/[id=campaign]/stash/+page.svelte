@@ -183,7 +183,7 @@
 
 <svelte:head><title>PARTY STASH // CYBRDEK</title></svelte:head>
 
-<h1>PARTY STASH</h1>
+<h1>STASH</h1>
 <p class="dim">{campaign.name} · <a href="/campaigns">CAMPAIGN HQ</a></p>
 
 {#if !gm.session}
