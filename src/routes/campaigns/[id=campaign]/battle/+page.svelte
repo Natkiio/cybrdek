@@ -8,8 +8,10 @@
 <svelte:head><title>BATTLE TABLE // CYBRDEK</title></svelte:head>
 
 {#if !gm.session}
+	<h1 class="sr-only">BATTLE</h1>
 	<p class="note">Loading…</p>
 {:else if !gm.userId}
+	<h1 class="sr-only">BATTLE</h1>
 	<p class="note">Sign in on the <a href="/account">ACCOUNT</a> page to join your campaign's battle table.</p>
 {:else}
 	<!-- Keyed: another account or campaign gets a fresh table, never the last one's tokens. -->

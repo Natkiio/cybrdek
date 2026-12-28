@@ -110,8 +110,7 @@ for (const [width, text] of [[320, 150], [390, 100], [390, 150], [1280, 100], [1
 		await page.goto('/characters/new');
 		if (text !== 100) await page.addStyleTag({ content: `html { font-size: ${text}% !important; }` });
 		await page.evaluate(() => document.fonts.ready);
-		// The bar and its menus only: some page headings are still too wide at 320px
-		// with 150% text, which the page tidy-ups will fix.
+		// The bar and its menus only; page-fit.pw.ts checks the pages themselves.
 		const fits = () => page.evaluate(() => [...document.querySelectorAll('.bar *')].every((el) => el.getBoundingClientRect().right <= innerWidth + 0.5));
 		expect(await fits()).toBe(true);
 		if (width < 900) {

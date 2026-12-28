@@ -46,7 +46,7 @@
 </svelte:head>
 
 <div class="head">
-	<h1>LORE DATABASE</h1>
+	<h1>LORE</h1>
 	{#if gm.isGm}<a class="button new" href={campaignPath(campaign.id, 'lore/new')}>+ NEW ENTRY</a>{/if}
 </div>
 

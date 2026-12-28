@@ -205,6 +205,9 @@
 	<aside class="side">
 		{#if scene}
 			<h1>{scene.name}{#if isGm && !scene.active}<span class="dim"> · not on the table</span>{/if}</h1>
+		{:else}
+			<!-- No scene yet: hidden, so the empty board keeps its space but screen readers get the page's name (#214). -->
+			<h1 class="sr-only">BATTLE</h1>
 		{/if}
 		<p class="status" role="status">{status}</p>
 		{#if !isGm && mine.length}

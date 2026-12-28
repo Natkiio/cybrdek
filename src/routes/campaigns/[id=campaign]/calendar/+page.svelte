@@ -89,7 +89,7 @@
 
 <svelte:head><title>GAME CALENDAR // CYBRDEK</title></svelte:head>
 <p><a href="/campaigns">← CAMPAIGN HQ</a></p>
-<h1>GAME CALENDAR</h1>
+<h1>CALENDAR</h1>
 <p class="dim">In-game dates for {campaign.name}. Session dates are scheduled separately. Reminders are notes only.</p>
 {#if !gm.userId}
   <Panel><p><a href="/account">Sign in</a> to see your campaign calendar.</p></Panel>
