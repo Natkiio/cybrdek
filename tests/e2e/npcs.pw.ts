@@ -40,7 +40,7 @@ test('GM manages private NPC sheets and adds a saved sheet to a fight at phone w
 	const page = await context.newPage();
 	try {
 		await page.goto(campaignUrl('npcs'));
-		await expect(page.getByRole('heading', { name: 'MY NPCS' })).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'NPCS', exact: true })).toBeVisible();
 		await page.getByLabel('NAME').fill('My Lookout');
 		await page.getByLabel('REF', { exact: true }).fill('9');
 		await page.getByLabel('HP', { exact: true }).fill('42');
