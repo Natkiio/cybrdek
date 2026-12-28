@@ -17,6 +17,7 @@
 		onpick,
 		partyPins = [],
 		onpickParty,
+		onfocus,
 		onclose
 	}: {
 		places: DistrictPlaces;
@@ -28,6 +29,7 @@
 		onpick: (pin: MapPin) => void;
 		partyPins?: readonly PlayerPin[];
 		onpickParty?: (pin: PlayerPin) => void;
+		onfocus?: (area: District) => void;
 		onclose: () => void;
 	} = $props();
 
@@ -65,6 +67,7 @@
 	</div>
 		{#if districtLore?.summary}<p class="dim">{districtLore.summary}</p>{/if}
 		{#if districtLore}<a class="read" href={campaignPath(campaign.id, `lore/${districtLore.slug}`)}>READ LORE →</a>{/if}
+		{#if isGm && onfocus}<button type="button" class="focus-area" onclick={() => onfocus?.(places.district)}>FOCUS DISTRICT</button>{/if}
 		<p class="dim small">
 			{places.wards.length} {places.wards.length === 1 ? 'ward' : 'wards'} · {count}
 			{count === 1 ? 'place' : 'places'}{isGm ? '' : ' revealed'}
@@ -77,6 +80,7 @@
 					{ward.name}
 					{#if wardLore}<a class="read small" href={campaignPath(campaign.id, `lore/${wardLore.slug}`)}>LORE →</a>{/if}
 				</h3>
+				{#if isGm && onfocus}<button type="button" class="focus-area" onclick={() => onfocus?.(ward)}>FOCUS WARD</button>{/if}
 				{#if inWard.length}
 					<ul>{#each inWard as pin (pin.id)}{@render place(pin)}{/each}</ul>
 				{:else}
@@ -214,6 +218,7 @@
 		min-height: 44px;
 		font-size: 0.65rem;
 	}
+	.focus-area { min-height: 44px; margin: 0.3rem 0; color: var(--bright); }
 
 	.dim {
 		color: var(--muted);

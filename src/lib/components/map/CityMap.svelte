@@ -66,9 +66,9 @@
 
 	$effect(() => {
 		const next = focus;
-		if (!next) return;
+		// A focused map can mount before ResizeObserver measures its viewport.
+		if (!next || !width || !height) return;
 		untrack(() => {
-			if (!width || !height) return;
 			if ('area' in next) select(next.area, true);
 			else {
 				const scale = Math.max(view.scale, fitScale(size, map, fitMode) * 1.5);
