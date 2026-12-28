@@ -116,7 +116,7 @@ async function connect(context: BrowserContext, user: string) {
 }
 async function open(page: Page) {
 	await page.goto(campaignUrl('net'));
-	await expect(page.getByRole('heading', { name: 'NET ARCHITECTURES', exact: true })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'NET', exact: true })).toBeVisible();
 	await expect(page.getByText('LOADING…', { exact: true })).toHaveCount(0);
 }
 async function fixture(revealed = true) {

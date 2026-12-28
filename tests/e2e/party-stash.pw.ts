@@ -115,7 +115,7 @@ test('a player moves eb and an item through the stash on a phone', async ({ page
 	await seed(page);
 	await page.goto(campaignUrl('stash'));
 
-	await expect(page.getByRole('heading', { name: 'PARTY STASH' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'STASH', exact: true })).toBeVisible();
 	await expect(page.getByText('1,000 eb on hand.')).toBeVisible();
 	await expect(page.locator('.pot .value')).toHaveText('200');
 
