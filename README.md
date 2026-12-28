@@ -1,6 +1,6 @@
 # Cybrdek
 
-**An online Cyberpunk RED companion app for desktop and mobile, used by 20+ users.**
+**A TTRPG companion app for desktop and mobile for games such as Cyberpunk RED. **
 
 Cybrdek brings character sheets, dice rolls, searchable rulebooks and campaign information into one terminal-styled interface. It runs in the browser or as an installed progressive web app (PWA), giving players and GMs a shared place to run their campaign at the table.
 
@@ -10,7 +10,7 @@ The app is actively developed as an online app. Accounts, character sync and sha
 
 ## Features
 
-- **Character management:** create and manage Cyberpunk RED characters, track skills and derived stats, manage gear and armour, apply damage and spend Improvement Points.
+- **Character management:** create and manage characters, track skills and derived stats, manage gear and armour, apply damage and spend Improvement Points.
 - **Dice and skill checks:** roll dice and resolve system-specific checks, with a roll history available in the interface.
 - **Portable character backups:** export and import versioned JSON files, with validation before imported data reaches local storage.
 - **Local rulebook reader:** open your own PDF and search its text. The file stays in your browser rather than being uploaded to a server.
