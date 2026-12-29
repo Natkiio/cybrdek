@@ -14,6 +14,35 @@ import { clearPortraitCaches } from '#lib/portraits.ts';
 import { setSyncUser, syncCharacters } from '#lib/sync/characters.svelte.ts';
 import { supabase } from './client.ts';
 
+/** Why an emailed link didn't sign anyone in. Supabase uses one code for a link
+ *  that expired and one that was already used. */
+export type LinkError = 'expired' | 'failed';
+const LINK_ERROR_PARAMS = ['error', 'error_code', 'error_description'];
+
+// Did this page open from a confirmation link that failed (#226)? Those return
+// to Home or the invite, with the reason in the hash or the query. Only the
+// kind is kept: the description could be anyone's text, so it's never shown.
+// The reset page explains its own links.
+function readLinkError(): LinkError | null {
+	if (typeof location === 'undefined') return null;
+	if (location.pathname !== '/' && !location.pathname.startsWith('/join/')) return null;
+	for (const part of [location.hash.slice(1), location.search]) {
+		const params = new URLSearchParams(part);
+		if (LINK_ERROR_PARAMS.some((name) => params.has(name)))
+			return params.get('error_code') === 'otp_expired' ? 'expired' : 'failed';
+	}
+	return null;
+}
+
+/** Take the link's error out of the address bar, so a refresh doesn't repeat it. */
+function tidyLinkError() {
+	const url = new URL(location.href);
+	const hash = new URLSearchParams(url.hash.slice(1));
+	if (LINK_ERROR_PARAMS.some((name) => hash.has(name))) url.hash = '';
+	for (const name of LINK_ERROR_PARAMS) url.searchParams.delete(name);
+	history.replaceState(history.state, '', url);
+}
+
 export const gm = $state({
 	ready: false, // false until the first session check finishes (including the online GM lookup)
 	// True once we know who is signed in. Needs no network, so pages that only
@@ -26,8 +55,16 @@ export const gm = $state({
 	// account: the reset email's link signed them in, and they haven't chosen a
 	// new password yet (#206). Only guides the UI: the link's session is a real
 	// sign-in either way.
-	recovering: false
+	recovering: false,
+	// Set while the login form should explain a confirmation link that failed.
+	// Read as the module loads, before Supabase reads the URL.
+	linkError: readLinkError()
 });
+
+/** The failed link has been explained, or no longer matters. */
+export function clearLinkError() {
+	gm.linkError = null;
+}
 
 // Which account opened a reset link in this tab. sessionStorage, so it survives
 // a reload of /account/reset (and the account-change reload below) but not the tab.
@@ -73,6 +110,10 @@ export function startGmSession() {
 	started = true;
 	supabase().auth.onAuthStateChange((event, session) => {
 		const userId = session?.user.id ?? null;
+		// Supabase has read the URL by its first event. Someone already signed in
+		// has nothing to fix, so they aren't told.
+		if (pageUser === undefined && gm.linkError) tidyLinkError();
+		if (userId) clearLinkError();
 		// A reset link signs its account in and says so with this event, once.
 		// Note it before anything else, so the account-change reload below
 		// can't lose it, and only in the tab the link opened. Any other account

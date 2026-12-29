@@ -9,8 +9,8 @@
 	// login page (#206) and the join page. LOG IN and CREATE ACCOUNT are tabs;
 	// Forgot, its "check your email" screen, and "confirm your email" after
 	// sign-up have none, and link back.
-	import { untrack } from 'svelte';
-	import { requestPasswordReset, resendConfirmation, signIn, signUp } from '#lib/supabase/gm.svelte.ts';
+	import { onDestroy, untrack } from 'svelte';
+	import { clearLinkError, gm, requestPasswordReset, resendConfirmation, signIn, signUp } from '#lib/supabase/gm.svelte.ts';
 
 	// mode and denied are bindable so the login page can title itself and show
 	// its readout; the join page leaves them alone.
@@ -145,8 +145,11 @@
 			denied = false;
 			password = '';
 			unconfirmedFor = '';
+			if (mode !== 'sign-in') clearLinkError();
 		});
 	});
+	// Leaving the page ends the failed-link notice too, so it can't turn up later.
+	onDestroy(clearLinkError);
 
 	// Arrow keys move between the two tabs, as in any tab list.
 	function tabKeys(event: KeyboardEvent) {
@@ -173,6 +176,15 @@
 			>
 		{/each}
 	</div>
+{/if}
+
+{#if mode === 'sign-in' && gm.linkError}
+	<!-- A failed link doesn't say whether the address was confirmed. Logging in
+	     finds out, and offers a new link if it wasn't. -->
+	<p class="notice" role="status">
+		{gm.linkError === 'expired' ? 'That link has expired or was already used.' : "That link didn't work."}
+		If you've confirmed your email, log in. If not, log in anyway and we'll offer to send a new link.
+	</p>
 {/if}
 
 {#if mode === 'confirm'}
@@ -383,6 +395,14 @@
 	.ok {
 		margin: 0;
 		color: var(--bright);
+	}
+
+	.notice {
+		margin: 0;
+		padding: 0.6rem 0.7rem;
+		border: 1px solid var(--red-soft);
+		color: var(--bright);
+		font: 500 0.95rem/1.35 var(--f-text);
 	}
 
 	.links {

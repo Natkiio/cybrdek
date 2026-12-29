@@ -2,6 +2,7 @@
 	// Home: the signed-in dashboard (#101). Your character at a
 	// glance, the latest rolls, and where to go next.
 	import { untrack } from 'svelte';
+	import { goto } from '$app/navigation';
 	import { latestOnly } from '#lib/lore/latest.ts';
 	import RollLog from '#lib/components/RollLog.svelte';
 	import { lastOpened } from '#lib/campaigns/current.svelte.ts';
@@ -26,6 +27,11 @@
 			if (current && access.state === 'open') last = {id: candidate.id, name: access.name, role: access.role};
 		});
 		return () => { current = false; };
+	});
+	// A confirmation link that failed lands here: the login form explains it (#226).
+	const linkFailed = $derived(gm.session && !gm.email && gm.linkError !== null);
+	$effect(() => {
+		if (linkFailed) void goto('/account', { replaceState: true });
 	});
 	let me = $state<{ id: string; summary: PartyMember } | null>(null);
 	let runners = $state<{ id: string; summary: PartyMember }[]>([]);
@@ -81,10 +87,11 @@
 
 <h1 class="sr-only">Home</h1>
 
-{#if !gm.session}
+{#if !gm.session || linkFailed}
 	<!-- Not known yet whether anyone is signed in (a local read, a few ms):
 	     draw nothing rather than flash the wrong view (#202), and keep the
-	     page footer hidden meanwhile, as the splash does (#204). -->
+	     page footer hidden meanwhile, as the splash does (#204). The same while
+	     a failed link moves on to the login page. -->
 	<div class="splash-wait" aria-hidden="true"></div>
 {:else if !gm.email}
 	<!-- Signed out: the splash is the whole page (#192, #198). -->
