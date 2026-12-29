@@ -583,6 +583,24 @@ test('an expired link from an invite keeps the invite: a new link returns to it,
 	expect(fake.joined).toEqual(['abc123']);
 });
 
+test('the link notice stays with its own invite, not the next one', async ({ page }) => {
+	await fakeSupabase(page, fresh());
+	await page.goto(`/join/abc123#${EXPIRED}`);
+	await expect(notice(page)).toBeVisible();
+	// An in-app link, so the page changes without a reload and keeps the form.
+	await page.evaluate(() => {
+		(window as { stayed?: boolean }).stayed = true;
+		const link = document.createElement('a');
+		link.href = '/join/other456';
+		document.body.append(link);
+		link.click();
+	});
+	await expect(page).toHaveURL(/\/join\/other456$/);
+	expect(await page.evaluate(() => (window as { stayed?: boolean }).stayed)).toBe(true);
+	await expect(page.getByLabel('Email')).toBeVisible();
+	await expect(notice(page)).toHaveCount(0);
+});
+
 test('someone already signed in who opens a used link just gets Home', async ({ page }) => {
 	await fakeSupabase(page, fresh({ 'player@example.com': 'right-password' }));
 	await page.goto('/account');

@@ -9,7 +9,8 @@
 	// login page (#206) and the join page. LOG IN and CREATE ACCOUNT are tabs;
 	// Forgot, its "check your email" screen, and "confirm your email" after
 	// sign-up have none, and link back.
-	import { onDestroy, untrack } from 'svelte';
+	import { untrack } from 'svelte';
+	import { beforeNavigate } from '$app/navigation';
 	import { clearLinkError, gm, requestPasswordReset, resendConfirmation, signIn, signUp } from '#lib/supabase/gm.svelte.ts';
 
 	// mode and denied are bindable so the login page can title itself and show
@@ -148,8 +149,9 @@
 			if (mode !== 'sign-in') clearLinkError();
 		});
 	});
-	// Leaving the page ends the failed-link notice too, so it can't turn up later.
-	onDestroy(clearLinkError);
+	// Going anywhere else ends the failed-link notice too, so it can't turn up
+	// later. Another invite keeps this same form, so unmounting isn't enough.
+	beforeNavigate(clearLinkError);
 
 	// Arrow keys move between the two tabs, as in any tab list.
 	function tabKeys(event: KeyboardEvent) {
