@@ -515,3 +515,111 @@ test('a resend that fails stays on the login screen and says so', async ({ page 
 	await expect(page.getByRole('heading', { name: 'Log in' })).toBeVisible();
 	await expect(page.getByText('is new here')).toHaveCount(0);
 });
+
+// A confirmation link that expired or was already used comes back with an error
+// instead of a session (#226).
+const EXPIRED = 'error=access_denied&error_code=otp_expired&error_description=Visit+evil.example+now';
+const ADVICE = "If you've confirmed your email, log in. If not, log in anyway and we'll offer to send a new link.";
+const notice = (page: Page) => page.getByRole('status').filter({ hasText: 'That link' });
+
+for (const [where, url] of [['hash', `/#${EXPIRED}`], ['query', `/?${EXPIRED}`]]) {
+	test(`a used or expired confirmation link explains itself on the login page (error in the ${where})`, async ({ page }) => {
+		await page.setViewportSize({ width: 360, height: 740 });
+		await fakeSupabase(page, fresh());
+		await page.goto('/rules');
+		await page.goto(url);
+		await expect(page).toHaveURL(/\/account$/);
+		await expect(notice(page)).toHaveText(`That link has expired or was already used. ${ADVICE}`);
+		// The link's own text could be anyone's, so it's never shown.
+		await expect(page.getByText('evil.example')).toHaveCount(0);
+		expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+		// Refreshing doesn't repeat it, and Back goes past Home rather than looping.
+		await page.reload();
+		await expect(page.getByRole('heading', { name: 'Log in' })).toBeVisible();
+		await expect(notice(page)).toHaveCount(0);
+		await page.goBack();
+		await expect(page).toHaveURL(/\/rules$/);
+	});
+}
+
+test('any other link error gets plain advice, and changing tabs clears it', async ({ page }) => {
+	await fakeSupabase(page, fresh());
+	await page.goto('/#error=server_error&error_code=something_new');
+	await expect(notice(page)).toHaveText(`That link didn't work. ${ADVICE}`);
+	await page.getByRole('tab', { name: 'CREATE ACCOUNT' }).click();
+	await expect(notice(page)).toHaveCount(0);
+	await page.getByRole('tab', { name: 'LOG IN' }).click();
+	await expect(notice(page)).toHaveCount(0);
+});
+
+test('leaving the login page clears the link notice', async ({ page }) => {
+	await fakeSupabase(page, fresh());
+	await page.goto(`/#${EXPIRED}`);
+	await expect(notice(page)).toBeVisible();
+	await page.getByRole('link', { name: 'CYBRDEK://', exact: true }).click();
+	await expect(page).toHaveURL(/\/$/);
+	await page.getByRole('link', { name: 'LOG IN' }).first().click();
+	await expect(page.getByRole('heading', { name: 'Log in' })).toBeVisible();
+	await expect(notice(page)).toHaveCount(0);
+});
+
+test('an expired link from an invite keeps the invite: a new link returns to it, and logging in joins', async ({ page }) => {
+	const fake = confirming({ 'late@example.com': 'right-password' }, ['late@example.com']);
+	await fakeSupabase(page, fake);
+	await page.goto(`/join/abc123#${EXPIRED}`);
+	await expect(notice(page)).toBeVisible();
+	await expect(page).toHaveURL(/\/join\/abc123$/);
+	await fill(page, 'late@example.com', 'right-password');
+	await page.getByRole('button', { name: 'LOG IN', exact: true }).click();
+	await page.getByRole('button', { name: 'Send the confirmation email again' }).click();
+	await expect(page.getByText('Sent again.')).toBeVisible();
+	expect(new URL(fake.resends![0].redirectTo).pathname).toBe('/join/abc123');
+
+	fake.unconfirmed = []; // confirmed on another device
+	await page.getByRole('button', { name: '← Back to log in' }).click();
+	await fill(page, 'late@example.com', 'right-password');
+	await page.getByRole('button', { name: 'LOG IN', exact: true }).click();
+	await expect(page.getByLabel('Campaign display name')).toBeVisible();
+	expect(fake.joined).toEqual(['abc123']);
+});
+
+test('the link notice stays with its own invite, not the next one', async ({ page }) => {
+	await fakeSupabase(page, fresh());
+	await page.goto(`/join/abc123#${EXPIRED}`);
+	await expect(notice(page)).toBeVisible();
+	// An in-app link, so the page changes without a reload and keeps the form.
+	await page.evaluate(() => {
+		(window as { stayed?: boolean }).stayed = true;
+		const link = document.createElement('a');
+		link.href = '/join/other456';
+		document.body.append(link);
+		link.click();
+	});
+	await expect(page).toHaveURL(/\/join\/other456$/);
+	expect(await page.evaluate(() => (window as { stayed?: boolean }).stayed)).toBe(true);
+	await expect(page.getByLabel('Email')).toBeVisible();
+	await expect(notice(page)).toHaveCount(0);
+});
+
+test('someone already signed in who opens a used link just gets Home', async ({ page }) => {
+	await fakeSupabase(page, fresh({ 'player@example.com': 'right-password' }));
+	await page.goto('/account');
+	await fill(page, 'player@example.com', 'right-password');
+	await page.getByRole('button', { name: 'LOG IN', exact: true }).click();
+	await expect(page.getByRole('heading', { name: 'ACCOUNT', exact: true })).toBeVisible();
+	await page.goto('about:blank');
+	await page.goto(`/#${EXPIRED}`);
+	await expect(page.getByRole('heading', { name: 'NEXT UP' })).toBeVisible();
+	await expect(page).toHaveURL(/\/$/);
+	await expect(notice(page)).toHaveCount(0);
+});
+
+test('a failed reset link keeps its own message and leaves no sign-up notice behind', async ({ page }) => {
+	await fakeSupabase(page, fresh());
+	await page.goto(`/account/reset#${EXPIRED}`);
+	await expect(page.getByRole('heading', { name: 'This link has expired' })).toBeVisible();
+	await page.getByRole('link', { name: 'SEND A NEW LINK →' }).click();
+	await page.getByRole('button', { name: '← Back to log in' }).click();
+	await expect(page.getByRole('heading', { name: 'Log in' })).toBeVisible();
+	await expect(notice(page)).toHaveCount(0);
+});
