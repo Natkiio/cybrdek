@@ -54,6 +54,8 @@ async function fake(context: BrowserContext, state: Net) {
 		// Like the real server: asked as nobody, you're in no campaigns.
 		const known = route.request().headers().authorization?.includes('token-u1');
 		if (path === 'join_campaign') return known ? json(VOYAGE) : json({ code: '42501', message: 'Sign in first.' }, 403);
+		if (path === 'campaign_members' && url.searchParams.get('select') === 'role') return json(known ? { role: 'player' } : null);
+		if (path === 'campaigns' && url.searchParams.get('select') === 'name') return json(known ? { name: 'Crew' } : null);
 		if (path === 'campaigns' && url.searchParams.get('select')?.startsWith('id')) return json({ id: VOYAGE, name: 'Crew', is_public: false });
 		if (url.pathname.endsWith('/rpc/save_character')) {
 			state.saves.push({ id: body.character_id, humanity: body.character_data.extra.humanity });
@@ -274,4 +276,39 @@ test("a campaign isn't refused, or forgotten, because the login couldn't be rene
 	await expect(page.getByRole('heading', { name: 'LORE' }).first()).toBeVisible({ timeout: 40_000 });
 	expect(state.asked).not.toContain('campaign_members');
 	expect(await page.evaluate((key) => localStorage.getItem(key), membership)).toBe('player');
+});
+
+test('Home shows your last campaign once a slow login is confirmed', async ({ page, context }) => {
+	let release!: () => void;
+	const state = net({ renew: 'ok', online: true, gate: new Promise((done) => (release = done)) });
+	await fake(context, state);
+	await seed(page, EXPIRED);
+	await page.evaluate((id) => localStorage.setItem('cybrdek:campaign', JSON.stringify({ id, name: 'Crew' })), VOYAGE);
+	await page.goto('/');
+	await expect(page.getByRole('heading', { name: 'NEXT UP' })).toBeVisible();
+	await expect(page.getByText('Last opened: Crew')).toHaveCount(0);
+	release();
+	await expect(page.getByText('Last opened: Crew')).toBeVisible();
+});
+
+test("switching account in another tab takes the last account's campaigns off screen at once", async ({ page, context }) => {
+	const state = net({ online: true });
+	await fake(context, state);
+	await context.route(/\/rest\/v1\/(campaigns|campaign_members)\?/, (route) => {
+		if (!route.request().headers().authorization?.includes('token-u1')) return route.abort();
+		const row = { id: VOYAGE, campaign_id: VOYAGE, name: 'Crew of u1', is_public: false, role: 'gm', user_id: 'u1' };
+		return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([row]) });
+	});
+	await seed(page, 3600);
+	await page.goto('/campaigns');
+	const main = page.locator('main');
+	await expect(main.getByText('Crew of u1')).toBeVisible();
+	await expect(main.getByRole('button', { name: /CREATE|START/ })).toBeVisible();
+	const other = await context.newPage();
+	await other.goto('/rules');
+	// An expired login that can't be renewed: it stays unconfirmed.
+	await other.evaluate(([key, value]) => localStorage.setItem(key, value), [KEY, JSON.stringify(login('u2', EXPIRED))]);
+	await expect(main.getByText('Crew of u1')).toHaveCount(0);
+	await expect(page.getByText('Crew of u1')).toHaveCount(0);
+	await expect(main.getByRole('button', { name: /CREATE|START/ })).toBeDisabled();
 });

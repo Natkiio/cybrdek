@@ -14,17 +14,19 @@
 	let busy = $state(false);
 
 	const latest = latestOnly();
+	let listedFor: string | null | undefined; // whose campaigns the list shows
 
 	$effect(() => {
 		const userId = gm.userId;
 		if (!gm.session) return;
-		if (!userId) {
+		const current = latest.begin(); // an answer still on its way no longer counts
+		if (userId !== listedFor) {
+			// Someone else: never leave the last account's campaigns up while waiting.
+			listedFor = userId;
 			campaigns = [];
-			loaded = true;
-			return;
+			loaded = !userId;
 		}
-		if (gm.login !== 'confirmed') return;
-		const current = latest.begin();
+		if (!userId || gm.login !== 'confirmed') return;
 		void listCampaigns(userId).then((list) => {
 			if (!current()) return;
 			campaigns = list.filter((c) => c.role !== null); // never public campaigns you haven't joined
@@ -34,7 +36,7 @@
 
 	async function create(event: SubmitEvent) {
 		event.preventDefault();
-		if (!name.trim()) return;
+		if (!name.trim() || gm.login !== 'confirmed') return;
 		busy = true;
 		const result = await createCampaign(name);
 		busy = false;
@@ -76,7 +78,7 @@
 			{#if gm.email}
 				<form onsubmit={create}>
 					<input required maxlength="80" aria-label="Campaign name" placeholder="Campaign name" bind:value={name} />
-					<button type="submit" class="go" disabled={busy || !name.trim()}>{busy ? 'CREATING…' : 'CREATE'}</button>
+					<button type="submit" class="go" disabled={busy || !name.trim() || gm.login !== 'confirmed'}>{busy ? 'CREATING…' : 'CREATE'}</button>
 				</form>
 				<p class="dim small">You'll be its GM. New campaigns are private: only people you invite can see them.</p>
 				{#if error}<p class="error" aria-live="polite">{error}</p>{/if}

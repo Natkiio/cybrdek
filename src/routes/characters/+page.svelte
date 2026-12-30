@@ -59,6 +59,7 @@
 		const owner = gm.userId;
 		const ready = gm.session;
 		void characterSync.revision;
+		void gm.login; // campaign labels wait for a confirmed login
 		untrack(() => {
 			if (!ready || viewer !== owner) {
 				latest.begin();
@@ -85,8 +86,10 @@
 		// refresh on refocus/reconnect/sync doesn't blank them while it re-fetches.
 		// Campaign placement lives in the owner's cloud rows, not in the backup
 		// character data. Local cards never wait for this optional online summary.
-		if (!owner) return;
-		const [assigned, campaigns] = await Promise.all([listMyCharacters(owner), listCampaigns(owner)]);
+		if (!owner || gm.login === 'checking') return;
+		const [assigned, campaigns] = gm.login === 'confirmed'
+			? await Promise.all([listMyCharacters(owner), listCampaigns(owner)])
+			: [{ error: 'No connection.' }, []];
 		if (!current() || gm.userId !== owner) return;
 		if ('error' in assigned) {
 			campaignLabels = Object.fromEntries(rows.filter(row => !localIds.has(row.id)).map(row => [row.id, 'Campaign unavailable']));

@@ -21,7 +21,7 @@
 		const owner = gm.userId;
 		const candidate = lastOpened();
 		last = null;
-		if (!owner || !candidate) return;
+		if (!owner || !candidate || gm.login !== 'confirmed') return;
 		let current = true;
 		void checkAccess(candidate.id, owner).then(access => {
 			if (current && access.state === 'open') last = {id: candidate.id, name: access.name, role: access.role};
