@@ -1,6 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 import type { Character } from '#lib/engine/types.ts';
-import { supabase } from '#lib/supabase/client.ts';
+import { localAccount } from '#lib/supabase/local-account.ts';
 import type { LocalRow, RemoteRow } from '#lib/sync/plan.ts';
 
 // With no ownerId a character is on this device only: an older one, made
@@ -49,10 +49,8 @@ function plainCharacter(row: StoredCharacter): Character {
 	return character;
 }
 
-async function currentUser(): Promise<string | undefined> {
-	const { data } = await supabase().auth.getSession();
-	return data.session?.user.id;
-}
+// Never a network call: a sheet must open and save at once, offline too (#228).
+const currentUser = (): string | undefined => localAccount()?.id;
 
 const visibleTo = (row: StoredCharacter, user: string | undefined) =>
 	!row.deletedAt && (row.ownerId === undefined || row.ownerId === user);
@@ -65,18 +63,37 @@ export function onCharacterChange(listener: () => void) {
 
 export const SIGN_IN_TO_SAVE = 'Sign in to save a new character.';
 
-export async function saveCharacter(character: Character): Promise<void> {
+export const NOT_YOUR_CHARACTER = 'This character belongs to another account. Log in to that account to save it.';
+
+/**
+ * Save a character. This never changes whose it is: a save over another
+ * account's character is refused. A page that stays open passes the account it
+ * was opened under, so a switch since then can't put the sheet in the new one.
+ */
+export async function saveCharacter(character: Character, openedBy?: string | null): Promise<void> {
+	await store(character, openedBy, false);
+}
+
+/** Save a character from a backup file. If another account here has one with
+ *  the same id, theirs is kept under a new id. */
+export async function importCharacter(character: Character): Promise<void> {
+	await store(character, null, true);
+}
+
+async function store(character: Character, openedBy: string | null | undefined, importing: boolean) {
 	const db = getDatabase();
 	// Saving must never silently fail, or the wizard would open a character that doesn't exist.
 	if (!db) throw new Error('This browser has no on-device storage (IndexedDB).');
 
-	const user = await currentUser();
 	const copy = cloneCharacter(character);
 	const ownerId = await db.transaction('rw', db.characters, async () => {
 		const existing = await db.characters.get(copy.id);
+		const user = currentUser(); // read as late as possible: it can change in another tab
+		const theirs = existing?.ownerId !== undefined && existing.ownerId !== user;
+		if ((openedBy && openedBy !== user) || (theirs && !importing)) throw new Error(NOT_YOUR_CHARACTER);
 		// New characters need an account, so they're never only on one device (#140).
 		if (!user && !existing) throw new Error(SIGN_IN_TO_SAVE);
-		if (existing?.ownerId !== undefined && existing.ownerId !== user) await moveAside(db, existing);
+		if (theirs) await moveAside(db, existing);
 		const kept = existing?.ownerId === user ? existing : undefined;
 		// Signed in, every save is the account's. Signed out, an older device-only one stays so.
 		const owner = user;
@@ -109,16 +126,15 @@ export async function getCharacter(id: string): Promise<Character | undefined> {
 	if (!db) return undefined;
 
 	const character = await db.characters.get(id);
-	return character && visibleTo(character, await currentUser()) ? plainCharacter(character) : undefined;
+	return character && visibleTo(character, currentUser()) ? plainCharacter(character) : undefined;
 }
 
 export async function listCharacters(): Promise<Character[]> {
 	const db = getDatabase();
 	if (!db) return [];
 
-	const user = await currentUser();
 	const characters = await db.characters.orderBy('updatedAt').reverse().toArray();
-	return characters.filter((row) => visibleTo(row, user)).map(plainCharacter);
+	return characters.filter((row) => visibleTo(row, currentUser())).map(plainCharacter);
 }
 
 export async function renameCharacter(id: string, name: string): Promise<void> {
@@ -130,10 +146,9 @@ export async function deleteCharacter(id: string): Promise<void> {
 	const db = getDatabase();
 	if (!db) return;
 
-	const user = await currentUser();
 	const marked = await db.transaction('rw', db.characters, async () => {
 		const row = await db.characters.get(id);
-		if (!row || !visibleTo(row, user)) return false;
+		if (!row || !visibleTo(row, currentUser())) return false;
 		if (row.ownerId === undefined) {
 			await db.characters.delete(id);
 			return false;
@@ -157,7 +172,7 @@ export async function listDeviceOnlyIds(): Promise<Set<string>> {
 /** True if this character belongs to the signed-in account. */
 export async function isInAccount(id: string): Promise<boolean> {
 	const row = await getDatabase()?.characters.get(id);
-	return row?.ownerId !== undefined && row.ownerId === (await currentUser());
+	return row?.ownerId !== undefined && row.ownerId === currentUser();
 }
 
 /**
@@ -287,7 +302,7 @@ export async function forgetOtherAccounts(user: string | undefined, current: Sti
 
 /** null means the account character is not on this device; false means not yet accepted. */
 export async function hasOwnedReceipt(owner: string, id: string, key: string): Promise<boolean | null> {
-	if ((await currentUser()) !== owner) return null;
+	if (currentUser() !== owner) return null;
 	const row = await getDatabase()?.characters.get(id);
 	if (!row || row.ownerId !== owner || row.deletedAt) return null;
 	const receipts = row.extra.acceptedChanges;
@@ -297,7 +312,7 @@ export async function hasOwnedReceipt(owner: string, id: string, key: string): P
 /** An explicit owner choice: update data and receipt in one local write transaction. */
 export async function updateOwnedCharacterOnce(owner: string, id: string, key: string,
 	change: (character: Character) => Character, current: StillCurrent = () => true): Promise<boolean> {
-	if ((await currentUser()) !== owner || !current()) throw new Error('Sign in to the character owner’s account first.');
+	if (currentUser() !== owner || !current()) throw new Error('Sign in to the character owner’s account first.');
 	const db = getDatabase();
 	if (!db) throw new Error('On-device storage is unavailable.');
 	const changed = await db.transaction('rw', db.characters, async () => {

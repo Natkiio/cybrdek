@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Panel from '#lib/components/Panel.svelte';
 	import type { Character } from '#lib/engine/types.ts';
+	import { gm } from '#lib/supabase/gm.svelte.ts';
 	import { listVersions, type CharacterVersion } from '#lib/sync/history.ts';
 
 	let { id, onrestore }: { id: string; onrestore: (character: Character) => void } = $props();
@@ -11,7 +12,8 @@
 
 	async function load() {
 		error = '';
-		const result = await listVersions(id);
+		// Asked as nobody, the server would say there are none.
+		const result = gm.login === 'confirmed' ? await listVersions(id) : { error: 'Past versions need a connection.' };
 		if ('error' in result) error = result.error;
 		else versions = result;
 	}

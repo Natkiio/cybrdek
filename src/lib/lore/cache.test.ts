@@ -18,6 +18,7 @@ let listResult: { data: LoreEntry[] | null; error: unknown };
 let writeResult: { data: LoreEntry | null; error: unknown };
 let sessionUser: string | null = null;
 
+vi.mock('#lib/supabase/local-account.ts', () => ({ localAccount: () => (sessionUser ? { id: sessionUser, email: null } : null) }));
 vi.mock('#lib/supabase/client.ts', () => {
 	const chain = (result: () => unknown) => {
 		const c: Record<string, unknown> = {};
@@ -29,10 +30,6 @@ vi.mock('#lib/supabase/client.ts', () => {
 	};
 	return {
 		supabase: () => ({
-			auth: {
-				getSession: () =>
-					Promise.resolve({ data: { session: sessionUser ? { user: { id: sessionUser } } : null } })
-			},
 			from: () => ({
 				select: () => chain(() => listResult),
 				insert: () => chain(() => writeResult),

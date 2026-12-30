@@ -38,6 +38,23 @@ async function choose(page: Page, type: string, item: string) {
 	await page.getByLabel('Cyberware to install').selectOption({ label: item });
 }
 
+/** The Humanity saved on the device. */
+const storedHumanity = (page: Page) =>
+	page.evaluate(
+		() =>
+			new Promise<unknown>((resolve, reject) => {
+				const open = indexedDB.open('cybrdek');
+				open.onerror = () => reject(open.error);
+				open.onsuccess = () => {
+					const row = open.result.transaction('characters').objectStore('characters').get('chrome');
+					row.onsuccess = () => {
+						open.result.close();
+						resolve(row.result?.extra.humanity);
+					};
+				};
+			})
+	);
+
 const panel = (page: Page) => page.locator('section.panel').filter({ hasText: 'CYBERWARE & HUMANITY' });
 
 test('install cyberware, lose Humanity and EMP, keep the rules, reload', async ({ page, context }) => {
@@ -88,10 +105,10 @@ test('install cyberware, lose Humanity and EMP, keep the rules, reload', async (
 	await expect(panel(page)).toContainText('Therapy: rolled');
 	const after = Number(await panel(page).locator('.value').innerText());
 	expect(after).toBeGreaterThan(29);
-	await expect.poll(async () => {
-		await page.reload();
-		return Number(await panel(page).locator('.value').innerText());
-	}).toBe(after);
+	// The save lands a few ms after the screen changes: wait for it, then reload.
+	await expect.poll(() => storedHumanity(page)).toBe(after);
+	await page.reload();
+	await expect(panel(page).locator('.value')).toHaveText(String(after));
 	await expect(page.getByRole('list', { name: 'Installed cyberware' })).toContainText('Kerenzikov');
 	if (process.env.MAP_SCREENSHOT) await panel(page).screenshot({ path: process.env.MAP_SCREENSHOT });
 	expect(errors).toEqual([]);

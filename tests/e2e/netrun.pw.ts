@@ -251,6 +251,8 @@ test('NET Actions run out, END TURN refills them, and Jack Out climbs back to th
 	// From Floor 3 the marker climbs 3 → 2 → 1 before the run resets.
 	const current = page.getByRole('list', { name: 'Floors' }).locator('[aria-current="step"]');
 	await expect(current).toContainText('Floor 3');
+	// An installed clock still ticks by itself: stop it, so only runFor moves the climb.
+	await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
 	await page.getByRole('button', { name: 'JACK OUT' }).click(); // 1 of 3
 	// The exit is saved straight away, so nothing more can be squeezed into the Turn:
 	// INTERFACE rolls during the climb are ordinary rolls, not NET Actions.

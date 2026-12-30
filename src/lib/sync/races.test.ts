@@ -9,14 +9,16 @@ import type { Character } from '#lib/engine/types.ts';
 
 const fake = vi.hoisted(() => ({
 	user: 'a',
+	reads: 0,
 	read: undefined as undefined | Promise<{ data: unknown[]; error: null }>,
 	posts: [] as { user: string; payload: Record<string, unknown> }[]
 }));
+vi.mock('#lib/supabase/local-account.ts', () => ({ localAccount: () => ({ id: fake.user, email: null }) }));
 vi.mock('#lib/supabase/client.ts', () => ({
 	supabase: () => ({
-		auth: { getSession: async () => ({ data: { session: { user: { id: fake.user } } } }) },
 		rpc: (name: string, payload: Record<string, unknown>) => ({
 			abortSignal: async () => {
+				if (name === 'my_characters') fake.reads++;
 				if (name === 'my_characters') return fake.read ?? { data: [], error: null };
 				fake.posts.push({ user: fake.user, payload });
 				return { data: payload.saved_at, error: null };
@@ -42,6 +44,7 @@ beforeEach(async () => {
 	fake.user = 'a';
 	fake.read = undefined;
 	fake.posts = [];
+	fake.reads = 0;
 	const db = await new Dexie('cybrdek').open().catch(() => undefined);
 	await db?.table('characters').clear();
 	db?.close();
@@ -162,4 +165,44 @@ it('a sync requested while one runs resolves only once a character saved meanwhi
 	reply({ data: [], error: null });
 	await Promise.all([first, second]);
 	expect(fake.posts.map((p) => p.payload.character_id)).toContain('new');
+});
+
+it('until the login is confirmed, edits only wait here: no cloud calls, no adopting, no clearing (#228)', async () => {
+	const store = await import('#lib/storage/characters.ts');
+	await store.saveCharacter(sheet('mine', 'Edited offline'));
+	const db = await new Dexie('cybrdek').open();
+	await db.table('characters').bulkPut([
+		{ ...sheet('old', 'Device only'), updatedAt: 1 },
+		{ ...sheet('b1', "B's clean copy"), updatedAt: 1, ownerId: 'b', dirty: false }
+	]);
+	db.close();
+	const sync = await import('./characters.svelte.ts');
+	sync.setSyncUser('a', 'checking');
+	await vi.runAllTimersAsync();
+	sync.setSyncUser('a', 'unreachable');
+	await vi.runAllTimersAsync();
+	await sync.syncCharacters();
+	expect(sync.characterSync).toMatchObject({ status: 'offline', pending: 1 });
+	expect(fake.posts).toEqual([]);
+	expect((await rawRow('old'))?.ownerId).toBeUndefined();
+	expect(await rawRow('b1')).toBeTruthy();
+
+	sync.setSyncUser('a', 'confirmed');
+	await vi.waitFor(async () => {
+		await vi.runAllTimersAsync();
+		expect(fake.posts.map((p) => p.payload.character_id).sort()).toEqual(['mine', 'old']);
+	});
+	expect(await rawRow('b1')).toBeUndefined();
+});
+
+it('a stored login confirmed straight away syncs once, not twice (#228)', async () => {
+	const sync = await import('./characters.svelte.ts');
+	sync.setSyncUser('a', 'checking');
+	sync.setSyncUser('a', 'confirmed');
+	await vi.waitFor(async () => {
+		await vi.runAllTimersAsync();
+		expect(sync.characterSync.status).toBe('synced');
+	});
+	await vi.runAllTimersAsync(); // nothing else is queued
+	expect(fake.reads).toBe(1);
 });

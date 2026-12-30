@@ -25,7 +25,7 @@
 	$effect(() => {
 		const userId = gm.userId;
 		myCampaigns = [];
-		if (!userId) return;
+		if (!userId || gm.login !== 'confirmed') return;
 		let live = true;
 		void listCampaigns(userId).then((list) => {
 			if (!live || gm.userId !== userId) return;

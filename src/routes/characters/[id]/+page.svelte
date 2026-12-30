@@ -55,7 +55,7 @@
 		const owner = gm.userId;
 		const id = page.params.id;
 		assignment = null;
-		if (!owner || !id) return;
+		if (!owner || !id || gm.login !== 'confirmed') return;
 		let current = true;
 		void characterCampaign(owner, id).then(campaign => {
 			if (current) assignment = { owner, character: id, campaign };
@@ -78,6 +78,7 @@
 		if (id && owner) return untrack(() => startCampaignRolls(id, owner));
 	});
 	import { gm } from '#lib/supabase/gm.svelte.ts';
+	import { localAccount } from '#lib/supabase/local-account.ts';
 	import { cachedRentClock, rentClockFor, type RentClock } from '#lib/calendar/rent-clock.ts';
 	import CharacterPortrait from '#lib/components/CharacterPortrait.svelte';
 
@@ -92,6 +93,7 @@
 		const owner = gm.userId ?? null;
 		if (!id) return;
 		clockFor = `${owner}:${id}`;
+		void gm.login; // ask again once the login is confirmed
 		rentDay = cachedRentClock(id, owner, localToday());
 		void refreshRentDay();
 	});
@@ -100,7 +102,10 @@
 		const id = characterId;
 		if (!id) return null;
 		const mine = clockFor;
-		const clock = await rentClockFor(id, gm.userId ?? null, localToday());
+		// Asked as nobody, the server finds no campaign: that would put rent on the
+		// wrong clock. Until the login is confirmed, go by what this device knows.
+		const owner = gm.userId ?? null;
+		const clock = owner && gm.login !== 'confirmed' ? cachedRentClock(id, owner, localToday()) : await rentClockFor(id, owner, localToday());
 		if (mine !== clockFor) return null;
 		if (clock) rentDay = clock;
 		// Only this answer counts: an older clock on screen may belong to another campaign.
@@ -123,9 +128,12 @@
 	let damageNotice = $state('');
 
 	let inAccount = $state(false);
+	// The account this sheet was opened under: saves are refused if it changes (#228).
+	let openedBy: string | null = null;
 
 	async function load() {
 		const id = page.params.id ?? '';
+		openedBy = localAccount()?.id ?? null;
 		character = await getCharacter(id);
 		inAccount = await isInAccount(id);
 		loaded = true;
@@ -145,7 +153,7 @@
 	});
 
 	async function restore(version: Character) {
-		await saveCharacter(version);
+		await saveCharacter(version, openedBy);
 		await load();
 	}
 
@@ -300,7 +308,7 @@
 	async function persist() {
 		if (!character) return;
 		try {
-			await saveCharacter($state.snapshot(character));
+			await saveCharacter($state.snapshot(character), openedBy);
 			saveError = '';
 		} catch (e) {
 			saveError = e instanceof Error ? e.message : String(e);

@@ -3,6 +3,7 @@
 
 import { campaign, VOYAGE_CITY_ID } from '#lib/campaigns/current.svelte.ts';
 import { supabase } from '#lib/supabase/client.ts';
+import { localAccount } from '#lib/supabase/local-account.ts';
 import { slugify } from './links.ts';
 import type { LoreDraft, LoreEntry } from './types.ts';
 
@@ -20,8 +21,7 @@ const LIST_TIMEOUT_MS = 8000;
 async function cacheKey(id = campaign.id): Promise<string | null> {
 	if (!id) return null;
 	if (id === VOYAGE_CITY_ID) return VOYAGE_CACHE_KEY;
-	const { data } = await supabase().auth.getSession();
-	const userId = data.session?.user.id;
+	const userId = localAccount()?.id; // works offline, whatever the login's age (#228)
 	return userId ? `${PRIVATE_CACHE_PREFIX}${id}:${userId}` : null;
 }
 

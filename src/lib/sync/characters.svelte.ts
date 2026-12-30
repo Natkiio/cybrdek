@@ -31,7 +31,12 @@ export const characterSync = $state({
 	revision: 0 // goes up when the cloud changed characters on this device
 });
 
+/** How sure we are of the login: Supabase has confirmed it, is still checking the
+ *  stored one, or couldn't reach the server to renew it. */
+export type LoginState = 'confirmed' | 'checking' | 'unreachable';
+
 let user: string | undefined;
+let login: LoginState = 'checking';
 // Goes up whenever the signed-in account changes. Work started for an older
 // generation stops at its next step and writes nothing.
 let generation = 0;
@@ -147,6 +152,13 @@ async function runSync(): Promise<boolean> {
 		characterSync.pending = 0;
 		return false;
 	}
+	// Only a confirmed login may use the cloud or take in device-only characters.
+	// Until then edits just wait here, counted (#228).
+	if (login !== 'confirmed') {
+		characterSync.status = login === 'unreachable' || isOffline() ? 'offline' : 'syncing';
+		await countPending(account, current);
+		return !current();
+	}
 	// Older device-only characters join the account first, offline too, so they queue (#140).
 	const moved = await adoptDeviceCharacters(account, current);
 	if (!current()) return true;
@@ -185,12 +197,27 @@ function schedule(delay: number) {
 }
 
 /**
- * Called whenever the signed-in account changes. It runs inside Supabase's auth
+ * Called whenever the signed-in account changes, or its login is confirmed. It runs inside Supabase's auth
  * callback, where awaiting Supabase can deadlock, so the work starts on a timer.
  */
-export function setSyncUser(next: string | undefined) {
-	if (listening && next === user) return; // e.g. a token refresh: same person
+export function setSyncUser(next: string | undefined, state: LoginState = 'confirmed') {
+	if (listening && next === user) {
+		// The same person. Once confirmed, a login stays so (e.g. a token refresh).
+		if (login === 'confirmed' || login === state) return;
+		login = state;
+		const mine = generation;
+		const current = () => mine === generation;
+		setTimeout(() => {
+			if (!current()) return;
+			if (state !== 'confirmed') return void syncCharacters();
+			void forgetOtherAccounts(next, current).then(() => {
+				if (current()) return syncCharacters();
+			});
+		}, 0);
+		return;
+	}
 	user = next;
+	login = state;
 	const mine = ++generation;
 	const current = () => mine === generation;
 	if (!listening) {
@@ -207,10 +234,13 @@ export function setSyncUser(next: string | undefined) {
 	characterSync.pending = 0;
 	setTimeout(() => {
 		if (!current()) return; // the account changed again before this ran
-		void forgetOtherAccounts(next, current).then(() => {
+		// Clearing other accounts' copies waits for a confirmed login, or none at all.
+		const tidied = next && state !== 'confirmed' ? Promise.resolve() : forgetOtherAccounts(next, current);
+		void tidied.then(() => {
 			if (!current()) return;
 			characterSync.revision++;
-			return syncCharacters();
+			// Confirmed meanwhile? That runs its own sync: one is enough.
+			if (login === state) return syncCharacters();
 		});
 	}, 0);
 }

@@ -23,7 +23,7 @@
 		const mine = ++generation;
 		messages = [];
 		error = '';
-		if (!user) return;
+		if (!user || gm.login !== 'confirmed') return;
 		void refresh(user, mine);
 		const stop = watchMessages(user, () => { void refresh(user, mine); });
 		return () => { ++generation; stop(); };

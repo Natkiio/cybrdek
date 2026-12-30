@@ -18,7 +18,7 @@
 	$effect(() => {
 		const userId = gm.userId;
 		const code = page.params.code ?? '';
-		const ready = gm.ready;
+		const ready = gm.login === 'confirmed'; // joining needs the server to know who you are
 		const mine = ++generation;
 		joined = null;
 		displayName = '';
@@ -78,7 +78,7 @@
 		{#if nameError}<p class="error" role="alert">{nameError}</p>{/if}
 	</Panel>
 {:else if gm.userId}
-	<Panel><p class="dim">JOINING…</p></Panel>
+	<Panel><p class="dim" role="status">{gm.login === 'unreachable' ? "Can't reach the server. You'll join once you're back online." : 'JOINING…'}</p></Panel>
 {:else}
 	<Panel title="SIGN IN TO JOIN">
 		<p class="dim">You've been invited to a campaign. Sign in or create an account to join.</p>

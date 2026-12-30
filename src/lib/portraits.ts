@@ -39,10 +39,12 @@ async function cache() {
 	return typeof caches === 'undefined' ? undefined : caches.open(CACHE).catch(() => undefined);
 }
 
-export async function loadPortrait(owner: string, id: string): Promise<Blob | null> {
+/** `cloud` false: this device's copy only. Asked before the login is confirmed,
+ *  the server says "missing", which would delete that copy. */
+export async function loadPortrait(owner: string, id: string, cloud = true): Promise<Blob | null> {
 	const saved = await cache();
 	const cached = await saved?.match(cacheKey(owner, id));
-	if (typeof navigator !== 'undefined' && !navigator.onLine) return cached?.blob() ?? null;
+	if (!cloud || (typeof navigator !== 'undefined' && !navigator.onLine)) return cached?.blob() ?? null;
 	const { data, error } = await supabase().storage.from(BUCKET).download(portraitPath(owner, id));
 	if (data) {
 		await saved?.put(cacheKey(owner, id), new Response(data, { headers: { 'Content-Type': data.type } })).catch(() => {});
