@@ -3,11 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Character } from '#lib/engine/types.ts';
 
 let user: string | null = null;
-vi.mock('#lib/supabase/client.ts', () => ({
-	supabase: () => ({
-		auth: { getSession: async () => ({ data: { session: user ? { user: { id: user } } : null } }) }
-	})
-}));
+vi.mock('#lib/supabase/local-account.ts', () => ({ localAccount: () => (user ? { id: user, email: null } : null) }));
 
 const store = await import('./characters.ts');
 const { default: Dexie } = await import('dexie');
@@ -159,14 +155,37 @@ describe('sync bookkeeping', () => {
 		expect((await store.getCharacter('a'))?.name).toBe('Cloud copy');
 	});
 
-	it("saving over another account's hidden copy keeps theirs", async () => {
+	it("importing over another account's hidden copy keeps theirs", async () => {
 		user = 'u1';
 		await store.saveCharacter(sheet('a', 'Unsynced edit'));
 		user = 'u2';
-		await store.saveCharacter(sheet('a', 'From a backup file'));
+		await store.importCharacter(sheet('a', 'From a backup file'));
 		expect(await names()).toEqual(['From a backup file']);
 		user = 'u1';
 		expect(await names()).toEqual(['Unsynced edit']);
+	});
+
+	it("an ordinary save never changes whose a character is, or its id (#228)", async () => {
+		user = 'u1';
+		await store.saveCharacter(sheet('a', 'Mine'));
+		const before = await raw();
+		for (user of ['u2', null]) {
+			await expect(store.saveCharacter(sheet('a', 'Not theirs'))).rejects.toThrow(store.NOT_YOUR_CHARACTER);
+		}
+		expect(await raw()).toEqual(before);
+	});
+
+	it("a sheet left open can't save into the account that signed in since (#228)", async () => {
+		// Its clean copy has been cleared, so only the page remembers whose it was.
+		for (user of ['u2', null]) {
+			await expect(store.saveCharacter(sheet('a'), 'u1')).rejects.toThrow(store.NOT_YOUR_CHARACTER);
+		}
+		expect(await raw()).toEqual([]);
+		// Opened signed out (an older device-only one), then signed in: it joins the account.
+		await legacy('old');
+		user = 'u1';
+		await store.saveCharacter(sheet('old', 'Edited'), null);
+		expect((await raw())[0]).toMatchObject({ id: 'old', ownerId: 'u1', dirty: true });
 	});
 
 	it('forgetting other accounts keeps their unsynced edits', async () => {

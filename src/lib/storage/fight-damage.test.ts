@@ -2,9 +2,7 @@ import 'fake-indexeddb/auto';
 import { beforeEach, expect, it, vi } from 'vitest';
 import Dexie from 'dexie';
 const fake = vi.hoisted(() => ({ user: 'owner-a' }));
-vi.mock('#lib/supabase/client.ts', () => ({ supabase: () => ({ auth: {
-	getSession: async () => ({ data: { session: fake.user ? { user: { id: fake.user } } : null } })
-} }) }));
+vi.mock('#lib/supabase/local-account.ts', () => ({ localAccount: () => (fake.user ? { id: fake.user, email: null } : null) }));
 import { saveCharacter, getCharacter, hasOwnedReceipt, syncRows, markPushed } from './characters.ts';
 import { acceptDamage, dismissDamage, damageReceipt, type DamageOffer } from '#lib/combat/damage-offers.ts';
 const offer = (damage = 10): DamageOffer => ({ encounterId: '20000000-0000-4000-8000-000000000001', characterId: 'pc', name: 'Vex', damage, endedAt: new Date().toISOString() });

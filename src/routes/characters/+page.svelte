@@ -9,7 +9,7 @@
 		listCharacters,
 		listDeviceOnlyIds,
 		renameCharacter,
-		saveCharacter
+		importCharacter
 	} from '#lib/storage/characters.ts';
 	import { gm } from '#lib/supabase/gm.svelte.ts';
 	import CharacterPortrait from '#lib/components/CharacterPortrait.svelte';
@@ -185,7 +185,7 @@
 	}
 
 	async function finishImport(character: Character) {
-		await saveCharacter(character);
+		await importCharacter(character);
 		pendingImport = null;
 		importMessage = `Imported ${character.name}.`;
 		await loadCharacters();

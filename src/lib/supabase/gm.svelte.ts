@@ -11,8 +11,9 @@ import { openedCampaignId } from '#lib/campaigns/current.svelte.ts';
 import { clearPrivateCaches } from '#lib/lore/api.ts';
 import { clearMapCaches, setMapViewer } from '#lib/map/campaign-maps.ts';
 import { clearPortraitCaches } from '#lib/portraits.ts';
-import { setSyncUser, syncCharacters } from '#lib/sync/characters.svelte.ts';
+import { setSyncUser, syncCharacters, type LoginState } from '#lib/sync/characters.svelte.ts';
 import { supabase } from './client.ts';
+import { forgetLogin, localAccount, LOGIN_KEY, reportAccount, type LocalAccount } from './local-account.ts';
 
 /** Why an emailed link didn't sign anyone in. Supabase uses one code for a link
  *  that expired and one that was already used. */
@@ -104,47 +105,81 @@ let started = false;
 // The account this page loaded for: undefined until the first session event.
 let pageUser: string | null | undefined;
 
+// Supabase has started up: it has read the URL and settled the stored login.
+let initialised = false;
+
+// An email link brings its own login, or the reason it failed. Supabase reads
+// that first, so the stored login doesn't get shown ahead of it.
+const openedFromEmailLink =
+	typeof location !== 'undefined' &&
+	/(^|[#?&])(access_token|code|error|error_code|error_description)=/.test(location.hash + location.search);
+
 /** Start tracking the session. Safe to call more than once. */
 export function startGmSession() {
 	if (started) return;
 	started = true;
+	// The stored login opens this device's characters straight away. Renewing an
+	// expired one can take half a minute offline, so that isn't waited for (#228).
+	const stored = localAccount();
+	if (stored && !openedFromEmailLink) showAccount(stored, 'checking');
+
 	supabase().auth.onAuthStateChange((event, session) => {
-		const userId = session?.user.id ?? null;
+		initialised = true;
+		if (session) reportAccount({ id: session.user.id, email: session.user.email ?? null });
+		else if (event === 'SIGNED_OUT') reportAccount(null);
+		// The stored login decides, not the event: no session can just mean no
+		// connection, and an event can arrive after someone has signed out.
+		const account = localAccount();
 		// Supabase has read the URL by its first event. Someone already signed in
 		// has nothing to fix, so they aren't told.
 		if (pageUser === undefined && gm.linkError) tidyLinkError();
-		if (userId) clearLinkError();
 		// A reset link signs its account in and says so with this event, once.
 		// Note it before anything else, so the account-change reload below
-		// can't lose it, and only in the tab the link opened. Any other account
-		// (or signing out, here or in another tab) ends it.
-		if (event === 'PASSWORD_RECOVERY' && userId && openedFromResetLink) {
+		// can't lose it, and only in the tab the link opened.
+		if (event === 'PASSWORD_RECOVERY' && account && openedFromResetLink) {
 			openedFromResetLink = false;
-			writeRecovery(userId);
-		} else if (readRecovery() !== userId) writeRecovery(null);
-		gm.recovering = !!userId && readRecovery() === userId;
-		// A private campaign's pages hold what this account was allowed to see,
-		// and gm.isGm can stay false from one player to the next. So when the
-		// account changes, here or in another tab, start every page clean.
-		if (pageUser !== undefined && userId !== pageUser && openedCampaignId() !== null) {
-			location.reload();
-			return;
+			writeRecovery(account.id);
 		}
-		pageUser = userId;
-		setSyncUser(userId ?? undefined);
-		const email = session?.user.email ?? null;
-		const sameUser = email === gm.email && gm.ready;
-		gm.email = email;
-		gm.userId = userId;
-		gm.session = true;
-		setMapViewer(userId); // map caches are kept per account
-		// A different person (or nobody) is never the GM until checked again.
-		if (!sameUser) gm.isGm = false;
-		// Campaign access resolves separately in its route layout.
-		gm.ready = true;
+		showAccount(account, session?.user.id === account?.id ? 'confirmed' : 'unreachable');
 	});
+
+	// Another tab signed out, switched account or cleared this site's storage.
+	// Read what's there now: the event's own values may already be out of date.
+	if (typeof window !== 'undefined')
+		window.addEventListener('storage', (event) => {
+			if (event.key !== null && event.key !== LOGIN_KEY) return;
+			const account = localAccount();
+			if (pageUser !== undefined && (account?.id ?? null) !== pageUser) showAccount(account, 'checking');
+		});
 }
 
+/** Show the app as this account (or nobody). Every account change comes through here. */
+function showAccount(account: LocalAccount | null, login: LoginState) {
+	const userId = account?.id ?? null;
+	if (userId) clearLinkError();
+	// Any other account (or signing out, here or in another tab) ends a reset.
+	if (readRecovery() !== userId) writeRecovery(null);
+	gm.recovering = !!userId && readRecovery() === userId;
+	// A private campaign's pages hold what this account was allowed to see,
+	// and gm.isGm can stay false from one player to the next. So when the
+	// account changes, here or in another tab, start every page clean.
+	if (pageUser !== undefined && userId !== pageUser && openedCampaignId() !== null) {
+		location.reload();
+		return;
+	}
+	pageUser = userId;
+	setSyncUser(userId ?? undefined, login);
+	const email = account?.email ?? null;
+	const sameUser = email === gm.email && gm.ready;
+	gm.email = email;
+	gm.userId = userId;
+	gm.session = true;
+	setMapViewer(userId); // map caches are kept per account
+	// A different person (or nobody) is never the GM until checked again.
+	if (!sameUser) gm.isGm = false;
+	// Campaign access resolves separately in its route layout.
+	gm.ready = true;
+}
 
 function friendly(error: { code?: string; message: string } | null): string | null {
 	if (!error) return null;
@@ -229,9 +264,24 @@ export async function changePassword(password: string): Promise<string | null> {
 }
 
 export async function signOut() {
-	await syncCharacters(); // last chance to save edits to the cloud
+	const leaving = localAccount()?.id;
+	await inTime(syncCharacters()); // last chance to save edits to the cloud
+	// Another tab changed account while that ran: that login isn't ours to end.
+	if (localAccount()?.id !== leaving) return;
 	clearPrivateCaches(); // first: signing out reloads private campaign pages
 	await clearMapCaches();
 	await clearPortraitCaches();
-	await supabase().auth.signOut();
+	// Remove the login here before anything else. Supabase's own sign-out then
+	// has no session to look up, so it needs no network and can't finish late
+	// and take the next account's login with it (#228).
+	const token = forgetLogin();
+	if (initialised) await supabase().auth.signOut();
+	else showAccount(null, 'confirmed');
+	// Ending it on the server too is a best effort: it needs a connection.
+	if (token) void supabase().auth.admin.signOut(token).catch(() => {});
+}
+
+/** Wait for `work`, but not for long: signing out has to work on bad Wi-Fi. */
+function inTime(work: Promise<unknown>, ms = 5000) {
+	return Promise.race([work, new Promise((done) => setTimeout(done, ms))]);
 }

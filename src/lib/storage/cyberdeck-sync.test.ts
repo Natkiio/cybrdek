@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import Dexie from 'dexie';
 import { beforeEach, expect, it, vi } from 'vitest';
 const fake = vi.hoisted(() => ({ user: 'runner' as string | undefined }));
-vi.mock('#lib/supabase/client.ts', () => ({ supabase: () => ({ auth: { getSession: async () => ({ data: { session: fake.user ? { user: { id: fake.user } } : null } }) } }) }));
+vi.mock('#lib/supabase/local-account.ts', () => ({ localAccount: () => (fake.user ? { id: fake.user, email: null } : null) }));
 import { saveCharacter, getCharacter, syncRows, rowToPush, markPushed, applyRemote } from './characters.ts';
 import { newDeck } from '#lib/rulesets/red/cyberdeck.ts';
 import type { Character } from '#lib/engine/types.ts';

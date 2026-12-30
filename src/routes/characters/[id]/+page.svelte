@@ -78,6 +78,7 @@
 		if (id && owner) return untrack(() => startCampaignRolls(id, owner));
 	});
 	import { gm } from '#lib/supabase/gm.svelte.ts';
+	import { localAccount } from '#lib/supabase/local-account.ts';
 	import { cachedRentClock, rentClockFor, type RentClock } from '#lib/calendar/rent-clock.ts';
 	import CharacterPortrait from '#lib/components/CharacterPortrait.svelte';
 
@@ -123,9 +124,12 @@
 	let damageNotice = $state('');
 
 	let inAccount = $state(false);
+	// The account this sheet was opened under: saves are refused if it changes (#228).
+	let openedBy: string | null = null;
 
 	async function load() {
 		const id = page.params.id ?? '';
+		openedBy = localAccount()?.id ?? null;
 		character = await getCharacter(id);
 		inAccount = await isInAccount(id);
 		loaded = true;
@@ -145,7 +149,7 @@
 	});
 
 	async function restore(version: Character) {
-		await saveCharacter(version);
+		await saveCharacter(version, openedBy);
 		await load();
 	}
 
@@ -300,7 +304,7 @@
 	async function persist() {
 		if (!character) return;
 		try {
-			await saveCharacter($state.snapshot(character));
+			await saveCharacter($state.snapshot(character), openedBy);
 			saveError = '';
 		} catch (e) {
 			saveError = e instanceof Error ? e.message : String(e);
