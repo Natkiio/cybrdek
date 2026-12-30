@@ -23,6 +23,7 @@
 			loaded = true;
 			return;
 		}
+		if (gm.login !== 'confirmed') return;
 		const current = latest.begin();
 		void listCampaigns(userId).then((list) => {
 			if (!current()) return;
@@ -50,7 +51,7 @@
 	<div class="col">
 		<Panel title="YOUR CAMPAIGNS">
 			{#if !gm.session || (gm.userId && !loaded)}
-				<p class="dim">LOADING…</p>
+				<p class="dim">{gm.login === 'unreachable' ? "Can't reach the server. Your campaigns will show once you're back online." : 'LOADING…'}</p>
 			{:else if !gm.userId}
 				<p class="dim"><a href="/account">Sign in</a> to see your campaigns. To join one, open its GM's invite link.</p>
 			{:else if campaigns.length === 0}

@@ -40,8 +40,13 @@
 		// Once open, a change of account is handled by the account-change reload.
 		if (['open', 'offline'].includes(untrack(() => view.state))) return;
 		view = { state: 'checking' };
+		// Only a confirmed login gets a true answer (#228). With no connection,
+		// go straight to what this device may open.
+		const offline = gm.login === 'unreachable' || (gm.login === 'checking' && navigator.onLine === false);
+		if (gm.login === 'checking' && !offline) return;
 		let live = true;
-		void checkAccess(id, userId).then((result) => {
+		const answer: Promise<CampaignAccess> = offline ? Promise.resolve({ state: 'unavailable' }) : checkAccess(id, userId);
+		void answer.then((result) => {
 			if (!live || gm.userId !== userId) return; // a stale reply
 			if (result.state === 'open') {
 				rememberMembership(userId, id, result.role);

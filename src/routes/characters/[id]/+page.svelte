@@ -55,7 +55,7 @@
 		const owner = gm.userId;
 		const id = page.params.id;
 		assignment = null;
-		if (!owner || !id) return;
+		if (!owner || !id || gm.login !== 'confirmed') return;
 		let current = true;
 		void characterCampaign(owner, id).then(campaign => {
 			if (current) assignment = { owner, character: id, campaign };
@@ -93,6 +93,7 @@
 		const owner = gm.userId ?? null;
 		if (!id) return;
 		clockFor = `${owner}:${id}`;
+		void gm.login; // ask again once the login is confirmed
 		rentDay = cachedRentClock(id, owner, localToday());
 		void refreshRentDay();
 	});
@@ -101,7 +102,10 @@
 		const id = characterId;
 		if (!id) return null;
 		const mine = clockFor;
-		const clock = await rentClockFor(id, gm.userId ?? null, localToday());
+		// Asked as nobody, the server finds no campaign: that would put rent on the
+		// wrong clock. Until the login is confirmed, go by what this device knows.
+		const owner = gm.userId ?? null;
+		const clock = owner && gm.login !== 'confirmed' ? cachedRentClock(id, owner, localToday()) : await rentClockFor(id, owner, localToday());
 		if (mine !== clockFor) return null;
 		if (clock) rentDay = clock;
 		// Only this answer counts: an older clock on screen may belong to another campaign.

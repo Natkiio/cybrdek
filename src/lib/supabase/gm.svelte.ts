@@ -45,7 +45,11 @@ function tidyLinkError() {
 }
 
 export const gm = $state({
-	ready: false, // false until the first session check finishes (including the online GM lookup)
+	ready: false, // false until Supabase has checked the login, or failed to reach the server
+	// Whether that login is good for the cloud. Anything that asks the server
+	// waits for 'confirmed': before that, a request may go out as nobody, and
+	// "not a member" would be the wrong answer (#228).
+	login: 'checking' as LoginState,
 	// True once we know who is signed in. Needs no network, so pages that only
 	// read this device's data wait on this rather than on `ready`.
 	session: false,
@@ -167,10 +171,12 @@ function showAccount(account: LocalAccount | null, login: LoginState) {
 		location.reload();
 		return;
 	}
+	// Once confirmed, the same person's login stays so (as in setSyncUser).
+	if (userId !== pageUser || gm.login !== 'confirmed') gm.login = login;
 	pageUser = userId;
 	setSyncUser(userId ?? undefined, login);
 	const email = account?.email ?? null;
-	const sameUser = email === gm.email && gm.ready;
+	const sameUser = email === gm.email && gm.session;
 	gm.email = email;
 	gm.userId = userId;
 	gm.session = true;
@@ -178,7 +184,7 @@ function showAccount(account: LocalAccount | null, login: LoginState) {
 	// A different person (or nobody) is never the GM until checked again.
 	if (!sameUser) gm.isGm = false;
 	// Campaign access resolves separately in its route layout.
-	gm.ready = true;
+	gm.ready = !userId || gm.login !== 'checking';
 }
 
 function friendly(error: { code?: string; message: string } | null): string | null {
@@ -268,17 +274,22 @@ export async function signOut() {
 	await inTime(syncCharacters()); // last chance to save edits to the cloud
 	// Another tab changed account while that ran: that login isn't ours to end.
 	if (localAccount()?.id !== leaving) return;
-	clearPrivateCaches(); // first: signing out reloads private campaign pages
-	await clearMapCaches();
-	await clearPortraitCaches();
-	// Remove the login here before anything else. Supabase's own sign-out then
-	// has no session to look up, so it needs no network and can't finish late
-	// and take the next account's login with it (#228).
+	// Remove the login here, with nothing awaited since that check. Supabase's own
+	// sign-out then has no session to look up, so it needs no network and can't
+	// finish late and take the next account's login with it (#228).
 	const token = forgetLogin();
-	if (initialised) await supabase().auth.signOut();
-	else showAccount(null, 'confirmed');
 	// Ending it on the server too is a best effort: it needs a connection.
 	if (token) void supabase().auth.admin.signOut(token).catch(() => {});
+	clearPrivateCaches(); // before Supabase signs out: that reloads private campaign pages
+	await clearMapCaches();
+	await clearPortraitCaches();
+	// Someone logged in from another tab while those cleared: leave them be.
+	if (token && localAccount()) return;
+	if (initialised) await inTime(supabase().auth.signOut());
+	// Still here if Supabase hasn't started up, or keeps the login in memory
+	// (localStorage blocked) and couldn't reach the server.
+	if (!token) reportAccount(null);
+	if (pageUser !== null && !localAccount()) showAccount(null, 'confirmed');
 }
 
 /** Wait for `work`, but not for long: signing out has to work on bad Wi-Fi. */

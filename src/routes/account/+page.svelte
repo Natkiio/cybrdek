@@ -83,10 +83,7 @@
 			<AccountForm bind:mode bind:denied />
 		</div>
 	</MoonStage>
-{:else if !gm.ready}
-	<h1>ACCOUNT</h1>
-	<Panel title="SESSION"><p class="dim">CHECKING…</p></Panel>
-{:else if gm.email}
+{:else}
 	<h1>ACCOUNT</h1>
 	<Panel title="SIGNED IN">
 		<p>Signed in as <strong>{gm.email}</strong></p>

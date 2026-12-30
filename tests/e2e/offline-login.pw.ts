@@ -1,4 +1,5 @@
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
+import { campaignUrl, VOYAGE } from './campaign-access.ts';
 import { openSection } from './sheet.ts';
 
 // The login lasts an hour, and renewing it needs a connection. A sheet at the
@@ -22,8 +23,10 @@ interface Net {
 	renewals: number;
 	logouts: number;
 	saves: { id: string; humanity: unknown }[];
+	/** Campaign requests, as `path as-token`, while online. */
+	asked: string[];
 }
-const net = (over: Partial<Net> = {}): Net => ({ renew: 'offline', online: false, renewals: 0, logouts: 0, saves: [], ...over });
+const net = (over: Partial<Net> = {}): Net => ({ renew: 'offline', online: false, renewals: 0, logouts: 0, saves: [], asked: [], ...over });
 
 async function fake(context: BrowserContext, state: Net) {
 	await context.route(/supabase\.co/, async (route) => {
@@ -46,6 +49,12 @@ async function fake(context: BrowserContext, state: Net) {
 			return json({});
 		}
 		if (!state.online) return route.abort();
+		const path = url.pathname.split('/').pop()!;
+		if (/campaign/.test(path)) state.asked.push(path);
+		// Like the real server: asked as nobody, you're in no campaigns.
+		const known = route.request().headers().authorization?.includes('token-u1');
+		if (path === 'join_campaign') return known ? json(VOYAGE) : json({ code: '42501', message: 'Sign in first.' }, 403);
+		if (path === 'campaigns' && url.searchParams.get('select')?.startsWith('id')) return json({ id: VOYAGE, name: 'Crew', is_public: false });
 		if (url.pathname.endsWith('/rpc/save_character')) {
 			state.saves.push({ id: body.character_id, humanity: body.character_data.extra.humanity });
 			return json(body.saved_at);
@@ -237,3 +246,32 @@ for (const [how, change] of [
 		await expect(page.getByText('NOT FOUND')).toBeVisible();
 	});
 }
+
+test('an invite waits for the login to be confirmed, then joins once', async ({ page, context }) => {
+	let release!: () => void;
+	const state = net({ renew: 'ok', online: true, gate: new Promise((done) => (release = done)) });
+	await fake(context, state);
+	await seed(page, EXPIRED);
+	await page.goto('/join/abc123');
+	await expect.poll(() => state.renewals).toBeGreaterThan(0);
+	state.asked = [];
+	await page.waitForTimeout(500);
+	expect(state.asked).toEqual([]);
+	await expect(page.getByRole('alert')).toHaveCount(0);
+	release();
+	await expect(page.getByLabel('Campaign display name')).toBeVisible();
+	expect(state.asked.filter((path) => path === 'join_campaign')).toHaveLength(1);
+});
+
+test("a campaign isn't refused, or forgotten, because the login couldn't be renewed", async ({ page, context }) => {
+	// The awkward case: the login server can't be reached, but the database can.
+	const state = net({ online: true });
+	await fake(context, state);
+	await seed(page, EXPIRED);
+	const membership = `cybrdek:offline-membership:u1:${VOYAGE}`;
+	await page.evaluate((key) => localStorage.setItem(key, 'player'), membership);
+	await page.goto(campaignUrl('lore'));
+	await expect(page.getByRole('heading', { name: 'LORE' }).first()).toBeVisible({ timeout: 40_000 });
+	expect(state.asked).not.toContain('campaign_members');
+	expect(await page.evaluate((key) => localStorage.getItem(key), membership)).toBe('player');
+});

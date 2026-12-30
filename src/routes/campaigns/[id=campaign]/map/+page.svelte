@@ -265,7 +265,7 @@
 		void gm.userId;
 		// Wait until we know who's signed in: the offline copy of a campaign's
 		// map is kept per account, so looking before then finds the wrong one.
-		if (!gm.ready) return;
+		if (!gm.session) return;
 		untrack(() => {
 			// RLS protects the request; clear the previous account's party data before it returns.
 			partyPins = [];
@@ -290,7 +290,7 @@
 	$effect(() => {
 		void campaign.id;
 		void gm.userId;
-		if (!gm.ready) return;
+		if (!gm.session) return;
 		const refresh = () => { if (navigator.onLine) void load(); };
 		const visible = () => { if (document.visibilityState === 'visible') refresh(); };
 		window.addEventListener('online', refresh);

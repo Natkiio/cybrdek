@@ -15,7 +15,7 @@
 
 	async function refresh(owner: string, characterId: string) {
 		const mine = ++generation;
-		const blob = await loadPortrait(owner, characterId);
+		const blob = await loadPortrait(owner, characterId, gm.login === 'confirmed');
 		if (mine !== generation) return;
 		if (url) URL.revokeObjectURL(url);
 		url = blob ? URL.createObjectURL(blob) : null;
@@ -25,6 +25,7 @@
 		const owner = gm.userId;
 		const characterId = id;
 		const ready = gm.session;
+		void gm.login; // look in the cloud once the login is confirmed
 		untrack(() => {
 			if (url) URL.revokeObjectURL(url);
 			url = null;
